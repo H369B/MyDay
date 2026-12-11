@@ -1,7 +1,7 @@
-const CACHE_NAME = 'myday-pwa-v4';
+const CACHE_NAME = 'myday-pwa-v5';
 const ASSETS_TO_CACHE = [
   'index.html',
-  'style.css?v=4',
+  'style.css?v=5',
   'app.js',
   'manifest.json',
   'icon.png'
