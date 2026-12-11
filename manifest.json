@@ -1,5 +1,5 @@
 {
-  "name": "MyDay",
+  "name": "MyDay - StudyPlan AI",
   "short_name": "MyDay",
   "description": "Tagesplanung, Aufgabenverwaltung und KI-Lernhilfe",
   "start_url": "./index.html",
@@ -8,7 +8,7 @@
   "theme_color": "#FFD54F",
   "icons": [
     {
-      "src": "https://cdn-icons-png.flaticon.com/512/2693/2693507.png",
+      "src": "./icon.png",
       "sizes": "512x512",
       "type": "image/png"
     }
