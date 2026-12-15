@@ -867,4 +867,141 @@ let isBreakMode = false;
 function updateTimerUI() {
     const mins = Math.floor(timerSeconds / 60);
     const secs = timerSeconds % 60;
-    document.
+    document.getElementById('timerDisplay').innerText =
+        `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function startTimer() {
+    if (timerInterval) return;
+    timerInterval = setInterval(() => {
+        if (timerSeconds > 0) {
+            timerSeconds--;
+            updateTimerUI();
+        } else {
+            pauseTimer();
+            triggerNotification('MyDay Timer', 'Die Zeit ist abgelaufen!');
+        }
+    }, 1000);
+}
+
+function pauseTimer() {
+    clearInterval(timerInterval);
+    timerInterval = null;
+}
+
+function switchTimerMode() {
+    pauseTimer();
+    isBreakMode = !isBreakMode;
+    timerSeconds = isBreakMode ? 10 * 60 : 45 * 60;
+    document.getElementById('timerStatusBadge').innerText =
+        isBreakMode ? 'Pausenmodus (10 Min)' : 'Fokusmodus (45 Min)';
+    updateTimerUI();
+}
+
+function requestNotifications() {
+    if ('Notification' in window) {
+        Notification.requestPermission().then(permission => {
+            if (permission === 'granted') {
+                triggerNotification('MyDay', 'Benachrichtigungen sind aktiviert.');
+            }
+        });
+    }
+}
+
+function triggerNotification(title, body) {
+    if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification(title, { body, icon: 'icon.png' });
+    }
+}
+
+// ==================== KI-LERNHILFE ====================
+function saveApiKey() {
+    const key = document.getElementById('geminiKeyInput').value.trim();
+    localStorage.setItem('myday_gemini_key', key);
+}
+
+function sendQuickPrompt(text) {
+    document.getElementById('aiPromptInput').value = text;
+    handleAiChat(new Event('submit'));
+}
+
+async function handleAiChat(event) {
+    event.preventDefault();
+    const input = document.getElementById('aiPromptInput');
+    const question = input.value.trim();
+    if (!question) return;
+
+    const chatBox = document.getElementById('chatMessages');
+    chatBox.innerHTML += `<div class="chat-bubble user">${escapeHtml(question)}</div>`;
+    input.value = '';
+    chatBox.scrollTop = chatBox.scrollHeight;
+
+    const apiKey = localStorage.getItem('myday_gemini_key');
+
+    if (apiKey && navigator.onLine) {
+        try {
+            const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    contents: [{ parts: [{ text: `Du bist ein freundlicher Lernassistent. Erkläre kurz und strukturiert auf Deutsch: ${question}` }] }]
+                })
+            });
+            const data = await response.json();
+            const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || 'Keine Antwort erhalten.';
+            chatBox.innerHTML += `<div class="chat-bubble ai">${escapeHtml(reply)}</div>`;
+        } catch (err) {
+            chatBox.innerHTML += `<div class="chat-bubble ai">Verbindungsfehler zur KI. Prüfe deinen API-Key im Profil.</div>`;
+        }
+    } else {
+        setTimeout(() => {
+            const fallbackReply = generateLocalTutorResponse(question);
+            chatBox.innerHTML += `<div class="chat-bubble ai">${fallbackReply}</div>`;
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }, 400);
+    }
+    chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+function generateLocalTutorResponse(q) {
+    const lower = q.toLowerCase();
+    if (lower.includes('mathe') || lower.includes('gleichung')) {
+        return '<strong>Schritt 1:</strong> Schreibe alle gegebenen Werte heraus.<br><strong>Schritt 2:</strong> Stelle die gesuchte Variable auf eine Seite um.<br><strong>Tipp:</strong> Mache am Ende die Probe!';
+    }
+    if (lower.includes('tipp')) {
+        return '<strong>Lern-Tipp:</strong> Arbeite 45 Minuten konzentriert mit dem Fokus-Timer oben und erkläre dir den Stoff danach in 3 eigenen Sätzen laut.';
+    }
+    return '<strong>Schritt-für-Schritt-Plan:</strong><br>1. Aufgabenstellung genau lesen und Schlüsselwörter markieren.<br>2. In kleine Teilaufgaben zerlegen.<br>3. Lösung überprüfen.';
+}
+
+// ==================== EINSTELLUNGEN & PWA INSTALL ====================
+function toggleDarkMode() {
+    const enabled = document.getElementById('darkModeSwitch').checked;
+    document.body.classList.toggle('dark-mode', enabled);
+    localStorage.setItem('myday_darkmode', enabled);
+}
+
+let deferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    document.getElementById('pwaInstallBtn').classList.remove('hidden');
+});
+
+function triggerPwaInstall() {
+    if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        deferredInstallPrompt = null;
+    }
+}
+
+function showError(element, message) {
+    element.innerText = message;
+    element.classList.remove('hidden');
+}
+
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
