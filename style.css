@@ -17,7 +17,6 @@
     --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.08);
 }
 
-/* Dark Mode Palette */
 body.dark-mode {
     --bg-cream: #2A2317;
     --bg-app: #121212;
@@ -47,7 +46,6 @@ body {
     display: none !important;
 }
 
-/* ==================== ECHTES WEBSITEN-LAYOUT (KEIN HANDY-RAHMEN) ==================== */
 .app-shell {
     width: 100%;
     min-height: 100vh;
@@ -142,19 +140,22 @@ input[type="email"],
 input[type="password"],
 input[type="number"],
 input[type="time"],
+input[type="date"],
+textarea,
 select {
     width: 100%;
-    padding: 11px 14px;
+    padding: 10px 13px;
     border-radius: 10px;
     border: 1px solid var(--border);
     background-color: var(--bg-app);
     color: var(--text-main);
     font-size: 14px;
+    font-family: inherit;
     outline: none;
     transition: border-color 0.2s;
 }
 
-input:focus, select:focus {
+input:focus, textarea:focus, select:focus {
     border-color: var(--primary);
 }
 
@@ -182,7 +183,7 @@ input:focus, select:focus {
 /* ==================== BUTTONS ==================== */
 .btn-primary {
     width: 100%;
-    padding: 13px 18px;
+    padding: 12px 18px;
     background-color: var(--primary);
     color: #5B3A1E;
     border: none;
@@ -247,13 +248,13 @@ input:focus, select:focus {
 
 .btn-sm {
     width: auto;
-    padding: 10px 16px;
+    padding: 9px 15px;
     font-size: 13px;
 }
 
 .btn-icon-square {
-    width: 44px;
-    height: 44px;
+    width: 42px;
+    height: 42px;
     flex-shrink: 0;
     background: var(--primary);
     color: #5B3A1E;
@@ -265,7 +266,7 @@ input:focus, select:focus {
     cursor: pointer;
 }
 
-/* ==================== MAIN APP WRAPPER & HEADER ==================== */
+/* ==================== MAIN APP HEADER ==================== */
 .main-wrapper {
     display: flex;
     flex-direction: column;
@@ -276,13 +277,13 @@ input:focus, select:focus {
 .app-header {
     background-color: var(--surface);
     border-bottom: 1px solid var(--border);
-    padding: 20px 24px;
+    padding: 18px 24px;
 }
 
 .header-top,
 .app-header h2,
 .target-card {
-    max-width: 960px;
+    max-width: 1100px;
     margin-left: auto;
     margin-right: auto;
 }
@@ -291,7 +292,7 @@ input:focus, select:focus {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 14px;
+    margin-bottom: 10px;
 }
 
 .brand-badge {
@@ -321,19 +322,19 @@ input:focus, select:focus {
     justify-content: center;
     color: var(--text-main);
     cursor: pointer;
+    flex-shrink: 0;
 }
 
 .app-header h2 {
-    font-size: 22px;
+    font-size: 21px;
     font-weight: 700;
-    margin-bottom: 14px;
+    margin-bottom: 12px;
 }
 
-/* Tagesziel Karte */
 .target-card {
     background-color: var(--bg-cream);
-    padding: 16px 20px;
-    border-radius: 16px;
+    padding: 14px 18px;
+    border-radius: 14px;
     border: 1px solid rgba(255, 213, 79, 0.45);
 }
 
@@ -348,13 +349,13 @@ input:focus, select:focus {
     align-items: center;
     gap: 8px;
     font-weight: 700;
-    font-size: 15px;
+    font-size: 14px;
     color: var(--accent);
 }
 
 .icon-accent {
-    width: 18px;
-    height: 18px;
+    width: 17px;
+    height: 17px;
     color: var(--accent);
 }
 
@@ -365,13 +366,13 @@ input:focus, select:focus {
 }
 
 .target-sub {
-    font-size: 13px;
+    font-size: 12px;
     color: var(--text-muted);
-    margin: 5px 0 10px;
+    margin: 4px 0 8px;
 }
 
 .progress-track {
-    height: 8px;
+    height: 7px;
     background-color: rgba(91, 58, 30, 0.12);
     border-radius: 4px;
     overflow: hidden;
@@ -383,11 +384,11 @@ input:focus, select:focus {
     transition: width 0.3s ease;
 }
 
-/* ==================== CONTENT & SCREENS (ZENTRIERTER WEB-CONTAINER) ==================== */
+/* ==================== CONTENT & DASHBOARD GRID ==================== */
 .app-content {
     flex: 1;
     width: 100%;
-    max-width: 960px;
+    max-width: 1100px;
     margin: 0 auto;
     padding: 24px 24px 90px;
 }
@@ -404,11 +405,17 @@ input:focus, select:focus {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 16px;
+    margin-bottom: 14px;
+    gap: 10px;
 }
 
 .section-header h3 {
     font-size: 18px;
+    font-weight: 700;
+}
+
+.section-header h4 {
+    font-size: 15px;
     font-weight: 700;
 }
 
@@ -424,6 +431,7 @@ input:focus, select:focus {
     align-items: center;
     gap: 6px;
     cursor: pointer;
+    white-space: nowrap;
 }
 
 .text-btn svg {
@@ -431,102 +439,373 @@ input:focus, select:focus {
     height: 15px;
 }
 
-/* Timeline */
+.card-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 20px;
+    box-shadow: var(--shadow-sm);
+    margin-bottom: 18px;
+}
+
+/* Datumsleiste auf Hauptscreen */
+.date-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.date-nav-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.date-nav-controls input[type="date"] {
+    width: auto;
+    background: var(--surface);
+    font-weight: 600;
+}
+
+.dashboard-date-heading {
+    font-size: 20px;
+    font-weight: 700;
+    margin-bottom: 18px;
+    color: var(--accent);
+}
+
+.today-dashboard-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 20px;
+}
+
+@media (min-width: 850px) {
+    .today-dashboard-grid {
+        grid-template-columns: 1.15fr 1fr;
+        align-items: start;
+    }
+}
+
+/* ==================== TIMELINE & ZEITBLÖCKE (VON – BIS) ==================== */
 .timeline {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    margin-bottom: 20px;
+    gap: 10px;
+    margin-bottom: 18px;
 }
 
 .timeline-row {
     display: flex;
-    align-items: center;
-    gap: 16px;
+    align-items: stretch;
+    gap: 12px;
 }
 
-.time-label {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text-muted);
-    width: 48px;
+.time-range-badge {
+    min-width: 96px;
+    background: var(--bg-cream);
+    color: var(--accent);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
 }
 
 .event-card {
     flex: 1;
-    background-color: var(--surface);
-    padding: 14px 18px;
-    border-radius: 14px;
+    background-color: var(--bg-app);
+    padding: 12px 14px;
+    border-radius: 12px;
     border: 1px solid var(--border);
-    box-shadow: var(--shadow-sm);
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 10px;
     font-size: 14px;
+    transition: border-color 0.2s;
+}
+
+.event-card:hover {
+    border-color: var(--primary);
+}
+
+.event-card.is-done .event-title {
+    text-decoration: line-through;
+    color: var(--text-muted);
 }
 
 .event-left {
     display: flex;
     align-items: center;
-    gap: 12px;
-}
-
-.event-left svg {
-    width: 18px;
-    height: 18px;
-    color: var(--accent);
-}
-
-.event-card.is-break {
-    background-color: var(--bg-cream);
-    border-style: dashed;
-}
-
-.duration-badge {
-    font-size: 12px;
-    color: var(--text-muted);
-    background: var(--bg-app);
-    padding: 4px 9px;
-    border-radius: 6px;
-}
-
-/* Wochenplan */
-.week-strip {
-    display: flex;
-    justify-content: space-between;
-    background: var(--surface);
-    padding: 10px;
-    border-radius: 14px;
-    border: 1px solid var(--border);
-    margin-bottom: 18px;
-}
-
-.day-pill {
+    gap: 10px;
     flex: 1;
-    background: transparent;
-    border: none;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    padding: 8px;
-    border-radius: 10px;
-    color: var(--text-muted);
-    font-size: 13px;
     cursor: pointer;
 }
 
-.day-pill.active {
-    background-color: var(--primary);
-    color: #5B3A1E;
+.event-left input[type="checkbox"] {
+    width: 17px;
+    height: 17px;
+    accent-color: #5B3A1E;
 }
 
-.sub-heading {
-    font-size: 15px;
-    color: var(--text-muted);
-    margin-bottom: 12px;
+.event-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
 }
+
+.mini-action-btn {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 5px;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+}
+
+.mini-action-btn:hover {
+    color: var(--accent);
+    border-color: var(--primary);
+}
+
+.mini-action-btn.danger:hover {
+    color: var(--danger);
+}
+
+.mini-action-btn svg {
+    width: 14px;
+    height: 14px;
+}
+
+/* Formular für Zeitblock Von-Bis */
+.timeblock-form {
+    border-top: 1px solid var(--border);
+    padding-top: 14px;
+}
+
+.time-range-row {
+    display: grid;
+    grid-template-columns: 100px 100px 1fr;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+@media (max-width: 520px) {
+    .time-range-row {
+        grid-template-columns: 1fr 1fr;
+    }
+    .time-range-row .title-field {
+        grid-column: 1 / -1;
+    }
+}
+
+.time-field label,
+.title-field label {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+}
+
+.form-btn-row {
+    display: flex;
+    gap: 8px;
+}
+
+/* Tagesnotizen */
+.notes-textarea {
+    resize: vertical;
+    min-height: 115px;
+    line-height: 1.5;
+}
+
+.compact-margin {
+    margin-bottom: 14px;
+}
+
+.mini-select {
+    width: 110px !important;
+    flex-shrink: 0;
+}
+
+/* ==================== VOLLSTÄNDIGER KALENDER ==================== */
+.calendar-header-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.calendar-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.calendar-controls select {
+    width: auto;
+    background: var(--surface);
+    font-weight: 600;
+}
+
+.calendar-layout-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 20px;
+}
+
+@media (min-width: 850px) {
+    .calendar-layout-grid {
+        grid-template-columns: 1.3fr 1fr;
+        align-items: start;
+    }
+}
+
+.calendar-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    text-align: center;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+}
+
+.calendar-days-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 6px;
+}
+
+.cal-day-cell {
+    aspect-ratio: 1 / 1;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--bg-app);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-main);
+    transition: all 0.15s;
+}
+
+.cal-day-cell:hover {
+    border-color: var(--primary);
+}
+
+.cal-day-cell.empty {
+    background: transparent;
+    border-color: transparent;
+    cursor: default;
+}
+
+.cal-day-cell.is-today {
+    border: 2px solid var(--accent);
+}
+
+.cal-day-cell.selected {
+    background: var(--primary);
+    color: #5B3A1E;
+    border-color: var(--primary);
+}
+
+.cal-dots-row {
+    display: flex;
+    gap: 3px;
+    height: 6px;
+}
+
+.legend-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    display: inline-block;
+}
+
+.legend-dot.has-tasks { background-color: #2E7D32; }
+.legend-dot.has-blocks { background-color: #D97706; }
+.legend-dot.has-notes { background-color: #2563EB; }
+
+.calendar-legend {
+    display: flex;
+    gap: 16px;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.calendar-legend span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.cal-details-box {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    font-size: 13px;
+}
+
+.cal-detail-section h5 {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+}
+
+.cal-detail-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.cal-detail-list li {
+    background: var(--bg-app);
+    padding: 8px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+}
+
+.cal-note-preview {
+    background: var(--bg-cream);
+    padding: 10px 12px;
+    border-radius: 10px;
+    white-space: pre-wrap;
+    line-height: 1.45;
+}
+
 /* ==================== AUFGABEN & FILTER ==================== */
+.inline-form {
+    display: flex;
+    gap: 8px;
+}
+
 .task-form {
     margin-bottom: 18px;
 }
@@ -535,10 +814,20 @@ input:focus, select:focus {
     display: flex;
     gap: 10px;
     margin-bottom: 10px;
+    flex-wrap: wrap;
+}
+
+.input-row input[type="text"] {
+    flex: 1;
+    min-width: 200px;
+}
+
+.date-input-compact {
+    width: 155px !important;
 }
 
 .input-row select {
-    width: 140px;
+    width: 135px;
     flex-shrink: 0;
 }
 
@@ -558,7 +847,6 @@ input:focus, select:focus {
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.2s;
 }
 
 .filter-pill.active {
@@ -569,20 +857,21 @@ input:focus, select:focus {
 
 .task-item {
     background: var(--surface);
-    padding: 14px 18px;
-    border-radius: 14px;
+    padding: 12px 16px;
+    border-radius: 13px;
     border: 1px solid var(--border);
-    margin-bottom: 10px;
+    margin-bottom: 9px;
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 10px;
     box-shadow: var(--shadow-sm);
 }
 
 .task-check-area {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 11px;
     cursor: pointer;
     flex: 1;
 }
@@ -591,7 +880,6 @@ input:focus, select:focus {
     width: 18px;
     height: 18px;
     accent-color: #5B3A1E;
-    cursor: pointer;
 }
 
 .task-text {
@@ -607,16 +895,21 @@ input:focus, select:focus {
 .task-actions {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
 }
 
 .subject-badge {
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 600;
-    padding: 4px 10px;
+    padding: 4px 9px;
     border-radius: 6px;
     background: var(--bg-cream);
     color: var(--accent);
+}
+
+.date-tag {
+    font-size: 11px;
+    color: var(--text-muted);
 }
 
 .delete-btn {
@@ -634,8 +927,8 @@ input:focus, select:focus {
 }
 
 .delete-btn svg {
-    width: 17px;
-    height: 17px;
+    width: 16px;
+    height: 16px;
 }
 
 /* ==================== LERNEN, FOKUS-TIMER & KI-CHAT ==================== */
@@ -905,7 +1198,8 @@ input:checked + .slider:before {
     color: var(--text-muted);
     line-height: 1.5;
 }
-/* ==================== NAVIGATION BAR (OBEN AUF PC, UNTEN AUF HANDY) ==================== */
+
+/* ==================== NAVIGATION BAR ==================== */
 .bottom-nav {
     position: fixed;
     bottom: 0;
@@ -942,7 +1236,6 @@ input:checked + .slider:before {
     font-weight: 700;
 }
 
-/* Auf großen Bildschirmen (PC/Laptop) als moderne Web-Navigationsleiste oben */
 @media (min-width: 768px) {
     .main-wrapper {
         display: flex;
