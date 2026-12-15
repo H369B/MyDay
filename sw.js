@@ -1,11 +1,12 @@
-const CACHE_NAME = 'myday-pwa-v5';
+const CACHE_NAME = 'myday-pwa-v7';
 const ASSETS_TO_CACHE = [
   'index.html',
-  'style.css?v=5',
-  'app.js',
+  'style.css?v=7',
+  'app.js?v=7',
   'manifest.json',
   'icon.png'
 ];
+
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
