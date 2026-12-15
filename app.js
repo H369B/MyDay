@@ -16,6 +16,11 @@ function getTodayISO() {
     return `${y}-${m}-${d}`;
 }
 
+function getWeekdayFromISO(isoStr) {
+    const [y, m, d] = isoStr.split('-').map(Number);
+    return new Date(y, m - 1, d).getDay(); // 0 = So, 1 = Mo, ..., 6 = Sa
+}
+
 function formatGermanDate(isoStr) {
     const [y, m, d] = isoStr.split('-').map(Number);
     const dateObj = new Date(y, m - 1, d);
@@ -27,7 +32,9 @@ function formatGermanDate(isoStr) {
     });
 }
 
-// ==================== ZUSTAND, ORDNER & DATENSTRUKTUR ====================
+const WEEKDAY_NAMES_SHORT = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+
+// ==================== ZUSTAND, ORDNER, ROUTINEN & VORLAGEN ====================
 let authMode = 'login';
 let currentUser = JSON.parse(localStorage.getItem('myday_current_user')) || null;
 
@@ -36,42 +43,90 @@ let calViewYear = new Date().getFullYear();
 let calViewMonth = new Date().getMonth();
 let calSelectedDate = activeDate;
 
-// Benutzerdefinierte Ordner
 let folders = JSON.parse(localStorage.getItem('myday_folders')) || ['Allgemein', 'Schule', 'Sport'];
 let selectedFolderFilter = 'ALL';
 let currentTaskFilter = 'all';
 
-// Aufgaben mit Datum, Uhrzeit, Ordner und Notiz
-let tasks = JSON.parse(localStorage.getItem('myday_tasks_v3')) || [
+// Aufgaben-Modell (unterstützt einmalige Aufgaben + wöchentliche Routinen + Verschiebe-Ausnahmen)
+let tasks = JSON.parse(localStorage.getItem('myday_tasks_v4')) || [
     {
         id: 1,
-        date: getTodayISO(),
-        timeStart: '16:00',
-        timeEnd: '17:00',
-        title: 'Gym / Krafttraining',
+        title: 'Gym: Brust & Trizeps',
         folder: 'Sport',
-        note: 'Fokus auf Brust & Schultern, 3 Sätze Bankdrücken.',
-        done: false
+        timeStart: '17:00',
+        timeEnd: '18:15',
+        note: 'Bankdrücken 3x10, Schrägbank 3x12, Dips 3xMax',
+        repeatType: 'weekly',
+        repeatDays: [1], // Jeden Montag
+        startDate: getTodayISO(),
+        doneDates: [],
+        skippedDates: []
     },
     {
         id: 2,
+        title: 'Gym: Beine & Schultern',
+        folder: 'Sport',
+        timeStart: '17:00',
+        timeEnd: '18:15',
+        note: 'Kniebeugen 4x8, Beinpresse 3x12, Seitheben 4x15',
+        repeatType: 'weekly',
+        repeatDays: [5], // Jeden Freitag
+        startDate: getTodayISO(),
+        doneDates: [],
+        skippedDates: []
+    },
+    {
+        id: 3,
+        title: 'Aufgaben 3–7 bearbeiten',
+        folder: 'Schule',
         date: getTodayISO(),
         timeStart: '14:30',
         timeEnd: '15:15',
-        title: 'Aufgaben 3–7 bearbeiten',
-        folder: 'Schule',
         note: 'Formeln auf Seite 40 vorher nochmal ansehen.',
-        done: true
+        repeatType: 'none',
+        done: false
     }
 ];
 
-let dayBlocksMap = JSON.parse(localStorage.getItem('myday_day_blocks')) || {
-    [getTodayISO()]: [
-        { id: 101, start: '08:00', end: '13:15', title: 'Unterricht', done: true }
-    ]
-};
+// Gespeicherte Vorlagen (Templates)
+let taskTemplates = JSON.parse(localStorage.getItem('myday_templates')) || [
+    {
+        id: 501,
+        title: 'Gym: Brust & Trizeps',
+        folder: 'Sport',
+        timeStart: '17:00',
+        timeEnd: '18:15',
+        note: 'Bankdrücken 3x10, Schrägbank 3x12, Dips 3xMax'
+    },
+    {
+        id: 502,
+        title: 'Gym: Beine & Schultern',
+        folder: 'Sport',
+        timeStart: '17:00',
+        timeEnd: '18:15',
+        note: 'Kniebeugen 4x8, Beinpresse 3x12, Seitheben 4x15'
+    }
+];
 
 let dayNotesMap = JSON.parse(localStorage.getItem('myday_day_notes')) || {};
+
+// Prüft, ob eine Aufgabe/Routine an einem bestimmten Datum (YYYY-MM-DD) aktiv ist
+function isTaskActiveOnDate(task, isoDate) {
+    if (task.repeatType === 'weekly') {
+        if (task.startDate && isoDate < task.startDate) return false;
+        if (task.skippedDates && task.skippedDates.includes(isoDate)) return false;
+        const weekday = getWeekdayFromISO(isoDate);
+        return Array.isArray(task.repeatDays) && task.repeatDays.includes(weekday);
+    }
+    return task.date === isoDate;
+}
+
+function isTaskDoneOnDate(task, isoDate) {
+    if (task.repeatType === 'weekly') {
+        return Array.isArray(task.doneDates) && task.doneDates.includes(isoDate);
+    }
+    return Boolean(task.done);
+}
 
 // ==================== INITIALISIERUNG ====================
 document.addEventListener('DOMContentLoaded', () => {
@@ -226,7 +281,7 @@ function switchTab(screenName, btnEl) {
     if (window.lucide) lucide.createIcons();
 }
 
-// ==================== ORDNER-VERWALTUNG (SELBST ERSTELLEN & FILTERN) ====================
+// ==================== ORDNER-VERWALTUNG ====================
 function saveFolders() {
     localStorage.setItem('myday_folders', JSON.stringify(folders));
 }
@@ -260,7 +315,6 @@ function deleteFolder(folderName, event) {
     event.stopPropagation();
     if (folderName === 'Allgemein') return;
     folders = folders.filter(f => f !== folderName);
-    // Aufgaben aus gelöschtem Ordner nach 'Allgemein' verschieben
     tasks = tasks.map(t => t.folder === folderName ? { ...t, folder: 'Allgemein' } : t);
     if (selectedFolderFilter === folderName) selectedFolderFilter = 'ALL';
     saveFolders();
@@ -310,24 +364,52 @@ function populateFolderSelect(selectedValue) {
     }
 }
 
-// ==================== MODAL: AUFGABE HINZUFÜGEN / BEARBEITEN ====================
+// ==================== MODAL: AUFGABE / ROUTINE HINZUFÜGEN ====================
+function toggleRepeatDaysUI() {
+    const type = document.getElementById('modalRepeatType').value;
+    const box = document.getElementById('repeatDaysBox');
+    const dateLabel = document.getElementById('modalDateLabel');
+    if (type === 'weekly') {
+        box.classList.remove('hidden');
+        dateLabel.innerText = 'Startdatum ab *';
+    } else {
+        box.classList.add('hidden');
+        dateLabel.innerText = 'Datum *';
+    }
+}
+
 function openTaskModal(editTaskId = null) {
     const overlay = document.getElementById('taskModalOverlay');
     const errorEl = document.getElementById('modalTaskError');
     errorEl.classList.add('hidden');
     document.getElementById('inlineNewFolderBox').classList.add('hidden');
     document.getElementById('newFolderNameInput').value = '';
+    document.getElementById('saveAsTemplateCheck').checked = false;
 
     populateFolderSelect();
+
+    const dayCheckboxes = document.querySelectorAll('#repeatDaysBox input[type="checkbox"]');
+    dayCheckboxes.forEach(cb => cb.checked = false);
 
     if (editTaskId) {
         const task = tasks.find(t => t.id === editTaskId);
         if (!task) return;
-        document.getElementById('taskModalHeading').innerText = 'Aufgabe bearbeiten';
+        document.getElementById('taskModalHeading').innerText = 'Aufgabe / Routine bearbeiten';
         document.getElementById('modalTaskSubmitBtn').innerText = 'Änderungen speichern';
         document.getElementById('modalEditTaskId').value = task.id;
         document.getElementById('modalTaskTitle').value = task.title;
-        document.getElementById('modalTaskDate').value = task.date || activeDate;
+        document.getElementById('modalRepeatType').value = task.repeatType || 'none';
+        toggleRepeatDaysUI();
+
+        if (task.repeatType === 'weekly' && Array.isArray(task.repeatDays)) {
+            dayCheckboxes.forEach(cb => {
+                cb.checked = task.repeatDays.includes(Number(cb.value));
+            });
+            document.getElementById('modalTaskDate').value = task.startDate || activeDate;
+        } else {
+            document.getElementById('modalTaskDate').value = task.date || activeDate;
+        }
+
         document.getElementById('modalTaskTimeStart').value = task.timeStart || '';
         document.getElementById('modalTaskTimeEnd').value = task.timeEnd || '';
         document.getElementById('modalTaskFolder').value = task.folder || 'Allgemein';
@@ -337,7 +419,14 @@ function openTaskModal(editTaskId = null) {
         document.getElementById('modalTaskSubmitBtn').innerText = 'Aufgabe speichern';
         document.getElementById('modalEditTaskId').value = '';
         document.getElementById('modalTaskTitle').value = '';
-        // Datum steht automatisch auf dem aktuellen/aktiven Datum
+        document.getElementById('modalRepeatType').value = 'none';
+        toggleRepeatDaysUI();
+
+        const currentWeekday = getWeekdayFromISO(activeDate || getTodayISO());
+        dayCheckboxes.forEach(cb => {
+            if (Number(cb.value) === currentWeekday) cb.checked = true;
+        });
+
         document.getElementById('modalTaskDate').value = activeDate || getTodayISO();
         document.getElementById('modalTaskTimeStart').value = '';
         document.getElementById('modalTaskTimeEnd').value = '';
@@ -352,13 +441,13 @@ function openTaskModal(editTaskId = null) {
     if (window.lucide) lucide.createIcons();
 }
 
-function closeTaskModal() {
-    document.getElementById('taskModalOverlay').classList.add('hidden');
+function closeModal(overlayId) {
+    document.getElementById(overlayId).classList.add('hidden');
 }
 
-function closeTaskModalOnBg(event) {
-    if (event.target.id === 'taskModalOverlay') {
-        closeTaskModal();
+function closeModalOnBg(event, overlayId) {
+    if (event.target.id === overlayId) {
+        closeModal(overlayId);
     }
 }
 
@@ -385,11 +474,13 @@ function submitTaskModal(event) {
     const errorEl = document.getElementById('modalTaskError');
     const editId = document.getElementById('modalEditTaskId').value;
     const title = document.getElementById('modalTaskTitle').value.trim();
-    const date = document.getElementById('modalTaskDate').value || getTodayISO();
+    const repeatType = document.getElementById('modalRepeatType').value;
+    const dateVal = document.getElementById('modalTaskDate').value || getTodayISO();
     const timeStart = document.getElementById('modalTaskTimeStart').value;
     const timeEnd = document.getElementById('modalTaskTimeEnd').value;
     const folder = document.getElementById('modalTaskFolder').value || 'Allgemein';
     const note = document.getElementById('modalTaskNote').value.trim();
+    const saveTemplate = document.getElementById('saveAsTemplateCheck').checked;
 
     if (!title) {
         showError(errorEl, 'Bitte gib einen Namen für die Aufgabe ein.');
@@ -400,34 +491,239 @@ function submitTaskModal(event) {
         return;
     }
 
+    let repeatDays = [];
+    if (repeatType === 'weekly') {
+        repeatDays = Array.from(document.querySelectorAll('#repeatDaysBox input[type="checkbox"]:checked'))
+            .map(cb => Number(cb.value));
+        if (repeatDays.length === 0) {
+            showError(errorEl, 'Bitte wähle mindestens einen Wochentag für die Wiederholung aus.');
+            return;
+        }
+    }
+
+    if (saveTemplate) {
+        taskTemplates.unshift({
+            id: Date.now() + 99,
+            title,
+            folder,
+            timeStart,
+            timeEnd,
+            note
+        });
+        localStorage.setItem('myday_templates', JSON.stringify(taskTemplates));
+    }
+
     if (editId) {
-        tasks = tasks.map(t => t.id === Number(editId)
-            ? { ...t, title, date, timeStart, timeEnd, folder, note }
-            : t
-        );
+        tasks = tasks.map(t => {
+            if (t.id !== Number(editId)) return t;
+            return {
+                ...t,
+                title,
+                folder,
+                timeStart,
+                timeEnd,
+                note,
+                repeatType,
+                date: repeatType === 'none' ? dateVal : undefined,
+                startDate: repeatType === 'weekly' ? dateVal : undefined,
+                repeatDays: repeatType === 'weekly' ? repeatDays : [],
+                doneDates: t.doneDates || [],
+                skippedDates: t.skippedDates || []
+            };
+        });
     } else {
         tasks.unshift({
             id: Date.now(),
             title,
-            date,
+            folder,
             timeStart,
             timeEnd,
-            folder,
             note,
-            done: false
+            repeatType,
+            date: repeatType === 'none' ? dateVal : undefined,
+            startDate: repeatType === 'weekly' ? dateVal : undefined,
+            repeatDays: repeatType === 'weekly' ? repeatDays : [],
+            done: false,
+            doneDates: [],
+            skippedDates: []
         });
     }
 
-    closeTaskModal();
+    closeModal('taskModalOverlay');
     saveAndRenderAllTasks();
 }
 
-// ==================== HAUPTSCREEN: DATUM, ZEITBLÖCKE & DASHBOARD ====================
+// ==================== VERSCHIEBEN & TAG ÜBERTRAGEN ====================
+function openMoveTaskModal(taskId) {
+    const task = tasks.find(t => t.id === taskId);
+    if (!task) return;
+
+    document.getElementById('moveTaskIdInput').value = task.id;
+    document.getElementById('moveTaskSubtitle').innerText =
+        task.repeatType === 'weekly'
+            ? `„${task.title}“ nur für diesen Tag (${activeDate}) auf ein anderes Datum verschieben. Die nächsten Wochen bleiben unverändert.`
+            : `„${task.title}“ auf ein neues Datum verschieben:`;
+
+    // Standardmäßig auf morgen vorschlagen
+    const [y, m, d] = activeDate.split('-').map(Number);
+    const tomorrow = new Date(y, m - 1, d + 1);
+    const tomorrowIso = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
+    document.getElementById('moveTaskTargetDate').value = tomorrowIso;
+
+    document.getElementById('moveTaskModalOverlay').classList.remove('hidden');
+    if (window.lucide) lucide.createIcons();
+}
+
+function confirmMoveTask(event) {
+    event.preventDefault();
+    const taskId = Number(document.getElementById('moveTaskIdInput').value);
+    const targetDate = document.getElementById('moveTaskTargetDate').value;
+    if (!targetDate) return;
+
+    const task = tasks.find(t => t.id === taskId);
+    if (!task) return;
+
+    if (task.repeatType === 'weekly') {
+        // An diesem Tag überspringen und als einmalige Ersatz-Session am Zieldatum anlegen
+        if (!task.skippedDates) task.skippedDates = [];
+        if (!task.skippedDates.includes(activeDate)) {
+            task.skippedDates.push(activeDate);
+        }
+        tasks.unshift({
+            id: Date.now(),
+            title: `${task.title} (verschoben)`,
+            folder: task.folder,
+            date: targetDate,
+            timeStart: task.timeStart,
+            timeEnd: task.timeEnd,
+            note: task.note,
+            repeatType: 'none',
+            done: false
+        });
+    } else {
+        task.date = targetDate;
+    }
+
+    closeModal('moveTaskModalOverlay');
+    saveAndRenderAllTasks();
+}
+
+function openCopyDayModal() {
+    const [y, m, d] = activeDate.split('-').map(Number);
+    const tomorrow = new Date(y, m - 1, d + 1);
+    const tomorrowIso = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
+    document.getElementById('copyDayTargetDate').value = tomorrowIso;
+    document.getElementById('copyDayModalOverlay').classList.remove('hidden');
+    if (window.lucide) lucide.createIcons();
+}
+
+function confirmCopyDay(event) {
+    event.preventDefault();
+    const targetDate = document.getElementById('copyDayTargetDate').value;
+    const mode = document.getElementById('copyDayMode').value;
+    if (!targetDate || targetDate === activeDate) return;
+
+    const dayTasks = tasks.filter(t => isTaskActiveOnDate(t, activeDate));
+    dayTasks.forEach((task, idx) => {
+        if (task.repeatType === 'weekly') {
+            if (mode === 'move') {
+                if (!task.skippedDates) task.skippedDates = [];
+                if (!task.skippedDates.includes(activeDate)) task.skippedDates.push(activeDate);
+            }
+            tasks.unshift({
+                id: Date.now() + idx + 1,
+                title: task.title,
+                folder: task.folder,
+                date: targetDate,
+                timeStart: task.timeStart,
+                timeEnd: task.timeEnd,
+                note: task.note,
+                repeatType: 'none',
+                done: false
+            });
+        } else {
+            if (mode === 'move') {
+                task.date = targetDate;
+            } else {
+                tasks.unshift({
+                    ...task,
+                    id: Date.now() + idx + 1,
+                    date: targetDate,
+                    done: false
+                });
+            }
+        }
+    });
+
+    closeModal('copyDayModalOverlay');
+    saveAndRenderAllTasks();
+}
+
+// ==================== VORLAGEN (TEMPLATES) ====================
+function openTemplatesModal() {
+    document.getElementById('templateTargetDateLabel').innerText = formatGermanDate(activeDate);
+    renderTemplatesList();
+    document.getElementById('templatesModalOverlay').classList.remove('hidden');
+    if (window.lucide) lucide.createIcons();
+}
+
+function renderTemplatesList() {
+    const container = document.getElementById('templatesListContainer');
+    if (taskTemplates.length === 0) {
+        container.innerHTML = '<p style="font-size: 13px; color: var(--text-muted);">Noch keine Vorlagen gespeichert. Aktiviere beim Erstellen einer Aufgabe „Auch als Vorlage speichern“.</p>';
+        return;
+    }
+
+    container.innerHTML = taskTemplates.map(tpl => `
+        <div class="template-row-item">
+            <div>
+                <strong style="font-size: 14px;">${escapeHtml(tpl.title)}</strong>
+                <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
+                    📁 ${escapeHtml(tpl.folder)} ${tpl.timeStart ? `• 🕒 ${tpl.timeStart}` : ''}
+                </div>
+            </div>
+            <div style="display:flex; gap:6px;">
+                <button type="button" class="btn-primary btn-sm" onclick="applyTemplateToActiveDate(${tpl.id})">Einfügen</button>
+                <button type="button" class="mini-action-btn danger" onclick="deleteTemplate(${tpl.id})" title="Vorlage löschen">
+                    <i data-lucide="trash-2"></i>
+                </button>
+            </div>
+        </div>
+    `).join('');
+    if (window.lucide) lucide.createIcons();
+}
+
+function applyTemplateToActiveDate(tplId) {
+    const tpl = taskTemplates.find(t => t.id === tplId);
+    if (!tpl) return;
+
+    tasks.unshift({
+        id: Date.now(),
+        title: tpl.title,
+        folder: tpl.folder,
+        date: activeDate,
+        timeStart: tpl.timeStart || '',
+        timeEnd: tpl.timeEnd || '',
+        note: tpl.note || '',
+        repeatType: 'none',
+        done: false
+    });
+
+    closeModal('templatesModalOverlay');
+    saveAndRenderAllTasks();
+}
+
+function deleteTemplate(tplId) {
+    taskTemplates = taskTemplates.filter(t => t.id !== tplId);
+    localStorage.setItem('myday_templates', JSON.stringify(taskTemplates));
+    renderTemplatesList();
+}
+
+// ==================== HAUPTSCREEN: DATUM & DASHBOARD ====================
 function setActiveDate(isoDate) {
     if (!isoDate) return;
     activeDate = isoDate;
     document.getElementById('activeDatePicker').value = activeDate;
-    resetBlockForm();
     renderDashboardForDate();
 }
 
@@ -447,173 +743,39 @@ function renderDashboardForDate() {
     const prefix = isToday ? 'Heute – ' : '';
     document.getElementById('todayDateLabel').innerText = prefix + formatGermanDate(activeDate);
 
-    renderTimeBlocks();
     renderDashboardTasks();
     renderDayNotes();
     updateDailyGoalProgress();
 }
 
-function renderTimeBlocks() {
-    const container = document.getElementById('todayTimeline');
-    const blocks = (dayBlocksMap[activeDate] || []).sort((a, b) => a.start.localeCompare(b.start));
-    container.innerHTML = '';
-
-    if (blocks.length === 0) {
-        container.innerHTML = '<p style="font-size: 13px; color: var(--text-muted); margin-bottom: 8px;">Noch keine Zeitblöcke für diesen Tag geplant.</p>';
-        return;
-    }
-
-    blocks.forEach(block => {
-        const row = document.createElement('div');
-        row.className = 'timeline-row';
-        row.innerHTML = `
-            <div class="time-range-badge">
-                <span>${block.start}</span>
-                <span>bis ${block.end}</span>
-            </div>
-            <div class="event-card ${block.done ? 'is-done' : ''}">
-                <label class="event-left">
-                    <input type="checkbox" ${block.done ? 'checked' : ''} onchange="toggleTimeBlock(${block.id})">
-                    <span class="event-title">${escapeHtml(block.title)}</span>
-                </label>
-                <div class="event-actions">
-                    <button type="button" class="mini-action-btn" onclick="editTimeBlock(${block.id})" title="Bearbeiten">
-                        <i data-lucide="pencil"></i>
-                    </button>
-                    <button type="button" class="mini-action-btn danger" onclick="deleteTimeBlock(${block.id})" title="Löschen">
-                        <i data-lucide="trash-2"></i>
-                    </button>
-                </div>
-            </div>
-        `;
-        container.appendChild(row);
-    });
-    if (window.lucide) lucide.createIcons();
-}
-
-function saveTimeBlock(event) {
-    event.preventDefault();
-    const start = document.getElementById('blockStart').value;
-    const end = document.getElementById('blockEnd').value;
-    const title = document.getElementById('blockTitle').value.trim();
-    const editId = document.getElementById('editBlockId').value;
-    const errorEl = document.getElementById('blockError');
-
-    if (!start || !end) {
-        showError(errorEl, 'Bitte Start- und Endzeit (Von / Bis) auswählen.');
-        return;
-    }
-    if (end <= start) {
-        showError(errorEl, 'Die Endzeit („Bis“) muss nach der Startzeit („Von“) liegen.');
-        return;
-    }
-    if (!title) {
-        showError(errorEl, 'Bitte gib eine Aktivität ein.');
-        return;
-    }
-
-    errorEl.classList.add('hidden');
-    if (!dayBlocksMap[activeDate]) dayBlocksMap[activeDate] = [];
-
-    if (editId) {
-        dayBlocksMap[activeDate] = dayBlocksMap[activeDate].map(b =>
-            b.id === Number(editId) ? { ...b, start, end, title } : b
-        );
-    } else {
-        dayBlocksMap[activeDate].push({ id: Date.now(), start, end, title, done: false });
-    }
-
-    localStorage.setItem('myday_day_blocks', JSON.stringify(dayBlocksMap));
-    resetBlockForm();
-    renderTimeBlocks();
-}
-
-function editTimeBlock(id) {
-    const block = (dayBlocksMap[activeDate] || []).find(b => b.id === id);
-    if (!block) return;
-
-    document.getElementById('editBlockId').value = block.id;
-    document.getElementById('blockStart').value = block.start;
-    document.getElementById('blockEnd').value = block.end;
-    document.getElementById('blockTitle').value = block.title;
-    document.getElementById('saveBlockBtn').innerHTML = '<i data-lucide="check"></i> Änderung speichern';
-    document.getElementById('cancelEditBlockBtn').classList.remove('hidden');
-    if (window.lucide) lucide.createIcons();
-}
-
-function resetBlockForm() {
-    document.getElementById('editBlockId').value = '';
-    document.getElementById('blockTitle').value = '';
-    document.getElementById('blockError').classList.add('hidden');
-    document.getElementById('saveBlockBtn').innerHTML = '<i data-lucide="plus"></i> Zeitblock speichern';
-    document.getElementById('cancelEditBlockBtn').classList.add('hidden');
-    if (window.lucide) lucide.createIcons();
-}
-
-function toggleTimeBlock(id) {
-    if (!dayBlocksMap[activeDate]) return;
-    dayBlocksMap[activeDate] = dayBlocksMap[activeDate].map(b =>
-        b.id === id ? { ...b, done: !b.done } : b
-    );
-    localStorage.setItem('myday_day_blocks', JSON.stringify(dayBlocksMap));
-    renderTimeBlocks();
-}
-
-function deleteTimeBlock(id) {
-    if (!dayBlocksMap[activeDate]) return;
-    dayBlocksMap[activeDate] = dayBlocksMap[activeDate].filter(b => b.id !== id);
-    localStorage.setItem('myday_day_blocks', JSON.stringify(dayBlocksMap));
-    renderTimeBlocks();
-}
-
-function autoGenerateDayPlan() {
-    const openTasks = tasks.filter(t => t.date === activeDate && !t.done);
-    const generated = [
-        { id: Date.now() + 1, start: '08:00', end: '13:15', title: 'Unterricht', done: false }
-    ];
-
-    let hour = 14;
-    let minute = 0;
-
-    if (openTasks.length === 0) {
-        generated.push({ id: Date.now() + 2, start: '14:30', end: '15:15', title: 'Freie Zeit / Wiederholung', done: false });
-    } else {
-        openTasks.forEach((task, idx) => {
-            const start = task.timeStart || `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-            minute += 45;
-            if (minute >= 60) { hour++; minute -= 60; }
-            const end = task.timeEnd || `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-
-            generated.push({ id: Date.now() + 10 + idx, start, end, title: `[${task.folder}] ${task.title}`, done: false });
-            minute += 15;
-            if (minute >= 60) { hour++; minute -= 60; }
-        });
-    }
-
-    dayBlocksMap[activeDate] = generated;
-    localStorage.setItem('myday_day_blocks', JSON.stringify(dayBlocksMap));
-    renderTimeBlocks();
-}
-
-// Aufgaben-Karte HTML-Generator (mit Ordner, Uhrzeit & Notiz)
-function createTaskCardElement(task, showDateTag = false) {
+// Aufgaben-Karte HTML-Generator
+function createTaskCardElement(task, contextDate, showDateTag = false) {
     const div = document.createElement('div');
     div.className = 'task-item';
 
+    const done = isTaskDoneOnDate(task, contextDate);
     const timeLabel = task.timeStart
         ? (task.timeEnd ? `${task.timeStart} – ${task.timeEnd}` : `ab ${task.timeStart}`)
+        : '';
+
+    const repeatLabel = (task.repeatType === 'weekly' && Array.isArray(task.repeatDays))
+        ? `🔁 ${task.repeatDays.map(d => WEEKDAY_NAMES_SHORT[d]).join(', ')}`
         : '';
 
     div.innerHTML = `
         <div class="task-top-row">
             <label class="task-check-area">
-                <input type="checkbox" ${task.done ? 'checked' : ''} onchange="toggleTask(${task.id})">
-                <span class="task-text ${task.done ? 'completed' : ''}">${escapeHtml(task.title)}</span>
+                <input type="checkbox" ${done ? 'checked' : ''} onchange="toggleTask(${task.id}, '${contextDate}')">
+                <span class="task-text ${done ? 'completed' : ''}">${escapeHtml(task.title)}</span>
             </label>
             <div class="task-actions">
+                ${repeatLabel ? `<span class="repeat-badge">${repeatLabel}</span>` : ''}
                 ${showDateTag && task.date ? `<span class="meta-tag">${task.date}</span>` : ''}
                 ${timeLabel ? `<span class="meta-tag">🕒 ${timeLabel}</span>` : ''}
                 <span class="subject-badge"><i data-lucide="folder"></i> ${escapeHtml(task.folder || 'Allgemein')}</span>
+                <button type="button" class="mini-action-btn" onclick="openMoveTaskModal(${task.id})" title="Auf anderes Datum verschieben">
+                    <i data-lucide="calendar-arrow-up"></i> Schieben
+                </button>
                 <button type="button" class="mini-action-btn" onclick="openTaskModal(${task.id})" title="Bearbeiten">
                     <i data-lucide="pencil"></i>
                 </button>
@@ -629,16 +791,19 @@ function createTaskCardElement(task, showDateTag = false) {
 
 function renderDashboardTasks() {
     const listEl = document.getElementById('todayTasksQuickList');
-    const dayTasks = tasks.filter(t => t.date === activeDate);
+    const dayTasks = tasks
+        .filter(t => isTaskActiveOnDate(t, activeDate))
+        .sort((a, b) => (a.timeStart || '99:99').localeCompare(b.timeStart || '99:99'));
+
     listEl.innerHTML = '';
 
     if (dayTasks.length === 0) {
-        listEl.innerHTML = '<p style="font-size: 13px; color: var(--text-muted);">Keine Aufgaben für dieses Datum. Klicke oben auf „Neue Aufgabe“.</p>';
+        listEl.innerHTML = '<p style="font-size: 13px; color: var(--text-muted); padding: 8px 0;">Keine Aufgaben oder Routinen für diesen Tag. Klicke oben auf „Neue Aufgabe“ oder „Vorlagen“.</p>';
         return;
     }
 
     dayTasks.forEach(task => {
-        listEl.appendChild(createTaskCardElement(task, false));
+        listEl.appendChild(createTaskCardElement(task, activeDate, false));
     });
     if (window.lucide) lucide.createIcons();
 }
@@ -725,8 +890,7 @@ function renderFullCalendar() {
 
     for (let day = 1; day <= daysInMonth; day++) {
         const iso = `${calViewYear}-${String(calViewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-        const hasTasks = tasks.some(t => t.date === iso);
-        const hasBlocks = (dayBlocksMap[iso] && dayBlocksMap[iso].length > 0);
+        const hasTasks = tasks.some(t => isTaskActiveOnDate(t, iso));
         const hasNotes = Boolean(dayNotesMap[iso]);
 
         const cell = document.createElement('button');
@@ -739,7 +903,6 @@ function renderFullCalendar() {
             <span>${day}</span>
             <div class="cal-dots-row">
                 ${hasTasks ? '<i class="legend-dot has-tasks"></i>' : ''}
-                ${hasBlocks ? '<i class="legend-dot has-blocks"></i>' : ''}
                 ${hasNotes ? '<i class="legend-dot has-notes"></i>' : ''}
             </div>
         `;
@@ -757,27 +920,17 @@ function renderCalendarDayDetails() {
     document.getElementById('calSelectedDayTitle').innerText = formatGermanDate(calSelectedDate);
     const container = document.getElementById('calDayDetailsContent');
 
-    const dayTasks = tasks.filter(t => t.date === calSelectedDate);
-    const dayBlocks = (dayBlocksMap[calSelectedDate] || []).sort((a, b) => a.start.localeCompare(b.start));
+    const dayTasks = tasks.filter(t => isTaskActiveOnDate(t, calSelectedDate));
     const dayNote = dayNotesMap[calSelectedDate] || '';
 
-    let html = `<div class="cal-detail-section"><h5>Zeitplan (${dayBlocks.length})</h5>`;
-    if (dayBlocks.length === 0) {
-        html += `<p style="color: var(--text-muted);">Keine Zeitblöcke gespeichert.</p>`;
-    } else {
-        html += `<ul class="cal-detail-list">` + dayBlocks.map(b =>
-            `<li><strong>${b.start} – ${b.end}:</strong> ${escapeHtml(b.title)} ${b.done ? '✓' : ''}</li>`
-        ).join('') + `</ul>`;
-    }
-    html += `</div>`;
-
-    html += `<div class="cal-detail-section"><h5>Aufgaben (${dayTasks.length})</h5>`;
+    let html = `<div class="cal-detail-section"><h5>Aufgaben & Routinen (${dayTasks.length})</h5>`;
     if (dayTasks.length === 0) {
         html += `<p style="color: var(--text-muted);">Keine Aufgaben für diesen Tag.</p>`;
     } else {
-        html += `<ul class="cal-detail-list">` + dayTasks.map(t =>
-            `<li>${t.done ? '✅' : '⬜'} <strong>[${escapeHtml(t.folder)}]</strong> ${escapeHtml(t.title)} ${t.timeStart ? `(${t.timeStart})` : ''}</li>`
-        ).join('') + `</ul>`;
+        html += `<ul class="cal-detail-list">` + dayTasks.map(t => {
+            const done = isTaskDoneOnDate(t, calSelectedDate);
+            return `<li>${done ? '✅' : '⬜'} <strong>[${escapeHtml(t.folder)}]</strong> ${escapeHtml(t.title)} ${t.timeStart ? `(${t.timeStart})` : ''}</li>`;
+        }).join('') + `</ul>`;
     }
     html += `</div>`;
 
@@ -804,9 +957,11 @@ function renderTasks() {
 
     const visibleTasks = tasks.filter(task => {
         const matchesFolder = (selectedFolderFilter === 'ALL') || (task.folder === selectedFolderFilter);
+        const doneNow = isTaskDoneOnDate(task, activeDate);
         const matchesStatus =
-            (currentTaskFilter === 'open' && !task.done) ||
-            (currentTaskFilter === 'done' && task.done) ||
+            (currentTaskFilter === 'open' && !doneNow) ||
+            (currentTaskFilter === 'done' && doneNow) ||
+            (currentTaskFilter === 'recurring' && task.repeatType === 'weekly') ||
             (currentTaskFilter === 'all');
         return matchesFolder && matchesStatus;
     });
@@ -815,7 +970,7 @@ function renderTasks() {
         listEl.innerHTML = '<p style="font-size: 13px; color: var(--text-muted); padding: 12px;">Keine Aufgaben in diesem Ordner/Filter vorhanden.</p>';
     } else {
         visibleTasks.forEach(task => {
-            listEl.appendChild(createTaskCardElement(task, true));
+            listEl.appendChild(createTaskCardElement(task, activeDate, true));
         });
     }
 
@@ -825,8 +980,8 @@ function renderTasks() {
 }
 
 function updateDailyGoalProgress() {
-    const dayTasks = tasks.filter(t => t.date === activeDate);
-    const doneCount = dayTasks.filter(t => t.done).length;
+    const dayTasks = tasks.filter(t => isTaskActiveOnDate(t, activeDate));
+    const doneCount = dayTasks.filter(t => isTaskDoneOnDate(t, activeDate)).length;
     const goal = (currentUser && currentUser.dailyTarget) ? currentUser.dailyTarget : 3;
     const percent = Math.min(100, Math.round((doneCount / goal) * 100));
 
@@ -835,8 +990,18 @@ function updateDailyGoalProgress() {
     document.getElementById('targetSubText').innerText = `${goal} Aufgaben erledigen (${percent}%)`;
 }
 
-function toggleTask(id) {
-    tasks = tasks.map(t => t.id === id ? { ...t, done: !t.done } : t);
+function toggleTask(id, contextDate = activeDate) {
+    tasks = tasks.map(t => {
+        if (t.id !== id) return t;
+        if (t.repeatType === 'weekly') {
+            const doneDates = Array.isArray(t.doneDates) ? [...t.doneDates] : [];
+            const idx = doneDates.indexOf(contextDate);
+            if (idx >= 0) doneDates.splice(idx, 1);
+            else doneDates.push(contextDate);
+            return { ...t, doneDates };
+        }
+        return { ...t, done: !t.done };
+    });
     saveAndRenderAllTasks();
 }
 
@@ -853,7 +1018,7 @@ function setTaskFilter(filter, btnEl) {
 }
 
 function saveAndRenderAllTasks() {
-    localStorage.setItem('myday_tasks_v3', JSON.stringify(tasks));
+    localStorage.setItem('myday_tasks_v4', JSON.stringify(tasks));
     renderTasks();
     renderDashboardTasks();
     renderFullCalendar();
@@ -944,7 +1109,7 @@ async function handleAiChat(event) {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    contents: [{ parts: [{ text: `Du bist ein freundlicher Lernassistent. Erkläre kurz und strukturiert auf Deutsch: ${question}` }] }]
+                    contents: [{ parts: [{ text: `Du bist ein freundlicher Assistent. Erkläre kurz und strukturiert auf Deutsch: ${question}` }] }]
                 })
             });
             const data = await response.json();
