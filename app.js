@@ -27,37 +27,51 @@ function formatGermanDate(isoStr) {
     });
 }
 
-// ==================== ZUSTAND & DATENSTRUKTUR (NACH DATUM ORGANISIERT) ====================
+// ==================== ZUSTAND, ORDNER & DATENSTRUKTUR ====================
 let authMode = 'login';
 let currentUser = JSON.parse(localStorage.getItem('myday_current_user')) || null;
 
 let activeDate = getTodayISO();
 let calViewYear = new Date().getFullYear();
-let calViewMonth = new Date().getMonth(); // 0 - 11
+let calViewMonth = new Date().getMonth();
 let calSelectedDate = activeDate;
 
-// Aufgaben mit Datumszuordnung (YYYY-MM-DD)
-let tasks = JSON.parse(localStorage.getItem('myday_tasks_v2')) || [
-    { id: 1, date: getTodayISO(), title: 'Mathe: Aufgaben 3–7 bearbeiten', subject: 'Mathe', done: false },
-    { id: 2, date: getTodayISO(), title: 'Deutsch: Sachtextanalyse gliedern', subject: 'Deutsch', done: true },
-    { id: 3, date: getTodayISO(), title: 'Englisch: Vokabeln Unit 4', subject: 'Englisch', done: false }
+// Benutzerdefinierte Ordner
+let folders = JSON.parse(localStorage.getItem('myday_folders')) || ['Allgemein', 'Schule', 'Sport'];
+let selectedFolderFilter = 'ALL';
+let currentTaskFilter = 'all';
+
+// Aufgaben mit Datum, Uhrzeit, Ordner und Notiz
+let tasks = JSON.parse(localStorage.getItem('myday_tasks_v3')) || [
+    {
+        id: 1,
+        date: getTodayISO(),
+        timeStart: '16:00',
+        timeEnd: '17:00',
+        title: 'Gym / Krafttraining',
+        folder: 'Sport',
+        note: 'Fokus auf Brust & Schultern, 3 Sätze Bankdrücken.',
+        done: false
+    },
+    {
+        id: 2,
+        date: getTodayISO(),
+        timeStart: '14:30',
+        timeEnd: '15:15',
+        title: 'Aufgaben 3–7 bearbeiten',
+        folder: 'Schule',
+        note: 'Formeln auf Seite 40 vorher nochmal ansehen.',
+        done: true
+    }
 ];
 
-// Zeitblöcke pro Datum: { "2026-12-15": [ { id, start, end, title, done } ] }
 let dayBlocksMap = JSON.parse(localStorage.getItem('myday_day_blocks')) || {
     [getTodayISO()]: [
-        { id: 101, start: '08:00', end: '13:15', title: 'Unterricht (Schule)', done: true },
-        { id: 102, start: '14:00', end: '14:45', title: 'Mathe lernen', done: false },
-        { id: 103, start: '15:00', end: '16:00', title: 'Hausaufgaben erledigen', done: false }
+        { id: 101, start: '08:00', end: '13:15', title: 'Unterricht', done: true }
     ]
 };
 
-// Tagesnotizen pro Datum: { "2026-12-15": "Wichtige Formeln wiederholen..." }
-let dayNotesMap = JSON.parse(localStorage.getItem('myday_day_notes')) || {
-    [getTodayISO()]: 'Fokus heute auf Mathe-Übungen und Vokabeln legen.'
-};
-
-let currentTaskFilter = 'all';
+let dayNotesMap = JSON.parse(localStorage.getItem('myday_day_notes')) || {};
 
 // ==================== INITIALISIERUNG ====================
 document.addEventListener('DOMContentLoaded', () => {
@@ -157,9 +171,9 @@ function showMainApp() {
     document.getElementById('mainApp').classList.remove('hidden');
 
     document.getElementById('activeDatePicker').value = activeDate;
-    document.getElementById('taskDateInput').value = activeDate;
 
     syncUserUI();
+    renderFoldersUI();
     renderDashboardForDate();
     renderTasks();
     renderFullCalendar();
@@ -205,15 +219,214 @@ function switchTab(screenName, btnEl) {
 
     if (screenName === 'plan') renderFullCalendar();
     if (screenName === 'heute') renderDashboardForDate();
+    if (screenName === 'aufgaben') {
+        renderFoldersUI();
+        renderTasks();
+    }
     if (window.lucide) lucide.createIcons();
 }
 
-// ==================== HAUPTSCREEN: DATUM, ZEITBLÖCKE, AUFGABEN & NOTES ====================
+// ==================== ORDNER-VERWALTUNG (SELBST ERSTELLEN & FILTERN) ====================
+function saveFolders() {
+    localStorage.setItem('myday_folders', JSON.stringify(folders));
+}
+
+function addNewFolder(folderName) {
+    const clean = folderName.trim();
+    if (!clean) return null;
+    const exists = folders.find(f => f.toLowerCase() === clean.toLowerCase());
+    if (exists) return exists;
+
+    folders.push(clean);
+    saveFolders();
+    renderFoldersUI();
+    populateFolderSelect();
+    return clean;
+}
+
+function createFolderPrompt() {
+    const name = prompt('Name für den neuen Ordner (z. B. Sport, Projekte, Privat):');
+    if (name && name.trim().length > 0) {
+        const created = addNewFolder(name);
+        if (created) {
+            selectedFolderFilter = created;
+            renderFoldersUI();
+            renderTasks();
+        }
+    }
+}
+
+function deleteFolder(folderName, event) {
+    event.stopPropagation();
+    if (folderName === 'Allgemein') return;
+    folders = folders.filter(f => f !== folderName);
+    // Aufgaben aus gelöschtem Ordner nach 'Allgemein' verschieben
+    tasks = tasks.map(t => t.folder === folderName ? { ...t, folder: 'Allgemein' } : t);
+    if (selectedFolderFilter === folderName) selectedFolderFilter = 'ALL';
+    saveFolders();
+    saveAndRenderAllTasks();
+    renderFoldersUI();
+}
+
+function selectFolderFilter(folderName) {
+    selectedFolderFilter = folderName;
+    renderFoldersUI();
+    renderTasks();
+}
+
+function renderFoldersUI() {
+    const container = document.getElementById('folderTabsList');
+    if (!container) return;
+
+    let html = `
+        <button type="button" class="folder-pill ${selectedFolderFilter === 'ALL' ? 'active' : ''}" onclick="selectFolderFilter('ALL')">
+            Alle Ordner (${tasks.length})
+        </button>
+    `;
+
+    folders.forEach(folder => {
+        const count = tasks.filter(t => t.folder === folder).length;
+        const isActive = selectedFolderFilter === folder;
+        const canDelete = folder !== 'Allgemein';
+        html += `
+            <button type="button" class="folder-pill ${isActive ? 'active' : ''}" onclick="selectFolderFilter('${escapeHtml(folder)}')">
+                <i data-lucide="folder" style="width:14px;height:14px;"></i>
+                <span>${escapeHtml(folder)} (${count})</span>
+                ${canDelete ? `<span class="folder-delete-x" onclick="deleteFolder('${escapeHtml(folder)}', event)" title="Ordner löschen">×</span>` : ''}
+            </button>
+        `;
+    });
+
+    container.innerHTML = html;
+    if (window.lucide) lucide.createIcons();
+}
+
+function populateFolderSelect(selectedValue) {
+    const select = document.getElementById('modalTaskFolder');
+    if (!select) return;
+    select.innerHTML = folders.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join('');
+    if (selectedValue && folders.includes(selectedValue)) {
+        select.value = selectedValue;
+    }
+}
+
+// ==================== MODAL: AUFGABE HINZUFÜGEN / BEARBEITEN ====================
+function openTaskModal(editTaskId = null) {
+    const overlay = document.getElementById('taskModalOverlay');
+    const errorEl = document.getElementById('modalTaskError');
+    errorEl.classList.add('hidden');
+    document.getElementById('inlineNewFolderBox').classList.add('hidden');
+    document.getElementById('newFolderNameInput').value = '';
+
+    populateFolderSelect();
+
+    if (editTaskId) {
+        const task = tasks.find(t => t.id === editTaskId);
+        if (!task) return;
+        document.getElementById('taskModalHeading').innerText = 'Aufgabe bearbeiten';
+        document.getElementById('modalTaskSubmitBtn').innerText = 'Änderungen speichern';
+        document.getElementById('modalEditTaskId').value = task.id;
+        document.getElementById('modalTaskTitle').value = task.title;
+        document.getElementById('modalTaskDate').value = task.date || activeDate;
+        document.getElementById('modalTaskTimeStart').value = task.timeStart || '';
+        document.getElementById('modalTaskTimeEnd').value = task.timeEnd || '';
+        document.getElementById('modalTaskFolder').value = task.folder || 'Allgemein';
+        document.getElementById('modalTaskNote').value = task.note || '';
+    } else {
+        document.getElementById('taskModalHeading').innerText = 'Neue Aufgabe hinzufügen';
+        document.getElementById('modalTaskSubmitBtn').innerText = 'Aufgabe speichern';
+        document.getElementById('modalEditTaskId').value = '';
+        document.getElementById('modalTaskTitle').value = '';
+        // Datum steht automatisch auf dem aktuellen/aktiven Datum
+        document.getElementById('modalTaskDate').value = activeDate || getTodayISO();
+        document.getElementById('modalTaskTimeStart').value = '';
+        document.getElementById('modalTaskTimeEnd').value = '';
+        document.getElementById('modalTaskNote').value = '';
+        if (selectedFolderFilter !== 'ALL') {
+            document.getElementById('modalTaskFolder').value = selectedFolderFilter;
+        }
+    }
+
+    overlay.classList.remove('hidden');
+    document.getElementById('modalTaskTitle').focus();
+    if (window.lucide) lucide.createIcons();
+}
+
+function closeTaskModal() {
+    document.getElementById('taskModalOverlay').classList.add('hidden');
+}
+
+function closeTaskModalOnBg(event) {
+    if (event.target.id === 'taskModalOverlay') {
+        closeTaskModal();
+    }
+}
+
+function toggleInlineNewFolder() {
+    const box = document.getElementById('inlineNewFolderBox');
+    box.classList.toggle('hidden');
+    if (!box.classList.contains('hidden')) {
+        document.getElementById('newFolderNameInput').focus();
+    }
+}
+
+function confirmInlineNewFolder() {
+    const input = document.getElementById('newFolderNameInput');
+    const created = addNewFolder(input.value);
+    if (created) {
+        populateFolderSelect(created);
+        input.value = '';
+        document.getElementById('inlineNewFolderBox').classList.add('hidden');
+    }
+}
+
+function submitTaskModal(event) {
+    event.preventDefault();
+    const errorEl = document.getElementById('modalTaskError');
+    const editId = document.getElementById('modalEditTaskId').value;
+    const title = document.getElementById('modalTaskTitle').value.trim();
+    const date = document.getElementById('modalTaskDate').value || getTodayISO();
+    const timeStart = document.getElementById('modalTaskTimeStart').value;
+    const timeEnd = document.getElementById('modalTaskTimeEnd').value;
+    const folder = document.getElementById('modalTaskFolder').value || 'Allgemein';
+    const note = document.getElementById('modalTaskNote').value.trim();
+
+    if (!title) {
+        showError(errorEl, 'Bitte gib einen Namen für die Aufgabe ein.');
+        return;
+    }
+    if (timeStart && timeEnd && timeEnd <= timeStart) {
+        showError(errorEl, 'Die Endzeit muss nach der Startzeit liegen.');
+        return;
+    }
+
+    if (editId) {
+        tasks = tasks.map(t => t.id === Number(editId)
+            ? { ...t, title, date, timeStart, timeEnd, folder, note }
+            : t
+        );
+    } else {
+        tasks.unshift({
+            id: Date.now(),
+            title,
+            date,
+            timeStart,
+            timeEnd,
+            folder,
+            note,
+            done: false
+        });
+    }
+
+    closeTaskModal();
+    saveAndRenderAllTasks();
+}
+
+// ==================== HAUPTSCREEN: DATUM, ZEITBLÖCKE & DASHBOARD ====================
 function setActiveDate(isoDate) {
     if (!isoDate) return;
     activeDate = isoDate;
     document.getElementById('activeDatePicker').value = activeDate;
-    document.getElementById('taskDateInput').value = activeDate;
     resetBlockForm();
     renderDashboardForDate();
 }
@@ -240,7 +453,6 @@ function renderDashboardForDate() {
     updateDailyGoalProgress();
 }
 
-// Zeitblöcke (Von - Bis) rendern & bearbeiten
 function renderTimeBlocks() {
     const container = document.getElementById('todayTimeline');
     const blocks = (dayBlocksMap[activeDate] || []).sort((a, b) => a.start.localeCompare(b.start));
@@ -296,7 +508,7 @@ function saveTimeBlock(event) {
         return;
     }
     if (!title) {
-        showError(errorEl, 'Bitte gib eine Aktivität oder ein Fach ein.');
+        showError(errorEl, 'Bitte gib eine Aktivität ein.');
         return;
     }
 
@@ -308,13 +520,7 @@ function saveTimeBlock(event) {
             b.id === Number(editId) ? { ...b, start, end, title } : b
         );
     } else {
-        dayBlocksMap[activeDate].push({
-            id: Date.now(),
-            start,
-            end,
-            title,
-            done: false
-        });
+        dayBlocksMap[activeDate].push({ id: Date.now(), start, end, title, done: false });
     }
 
     localStorage.setItem('myday_day_blocks', JSON.stringify(dayBlocksMap));
@@ -370,17 +576,15 @@ function autoGenerateDayPlan() {
     let minute = 0;
 
     if (openTasks.length === 0) {
-        generated.push({ id: Date.now() + 2, start: '14:30', end: '15:15', title: 'Freie Lernzeit / Wiederholung', done: false });
+        generated.push({ id: Date.now() + 2, start: '14:30', end: '15:15', title: 'Freie Zeit / Wiederholung', done: false });
     } else {
         openTasks.forEach((task, idx) => {
-            const start = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+            const start = task.timeStart || `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
             minute += 45;
             if (minute >= 60) { hour++; minute -= 60; }
-            const end = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+            const end = task.timeEnd || `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 
-            generated.push({ id: Date.now() + 10 + idx, start, end, title: task.title, done: false });
-
-            // 15 Min Pause einbauen
+            generated.push({ id: Date.now() + 10 + idx, start, end, title: `[${task.folder}] ${task.title}`, done: false });
             minute += 15;
             if (minute >= 60) { hour++; minute -= 60; }
         });
@@ -391,53 +595,54 @@ function autoGenerateDayPlan() {
     renderTimeBlocks();
 }
 
-// Tages-Aufgaben auf dem Hauptscreen
+// Aufgaben-Karte HTML-Generator (mit Ordner, Uhrzeit & Notiz)
+function createTaskCardElement(task, showDateTag = false) {
+    const div = document.createElement('div');
+    div.className = 'task-item';
+
+    const timeLabel = task.timeStart
+        ? (task.timeEnd ? `${task.timeStart} – ${task.timeEnd}` : `ab ${task.timeStart}`)
+        : '';
+
+    div.innerHTML = `
+        <div class="task-top-row">
+            <label class="task-check-area">
+                <input type="checkbox" ${task.done ? 'checked' : ''} onchange="toggleTask(${task.id})">
+                <span class="task-text ${task.done ? 'completed' : ''}">${escapeHtml(task.title)}</span>
+            </label>
+            <div class="task-actions">
+                ${showDateTag && task.date ? `<span class="meta-tag">${task.date}</span>` : ''}
+                ${timeLabel ? `<span class="meta-tag">🕒 ${timeLabel}</span>` : ''}
+                <span class="subject-badge"><i data-lucide="folder"></i> ${escapeHtml(task.folder || 'Allgemein')}</span>
+                <button type="button" class="mini-action-btn" onclick="openTaskModal(${task.id})" title="Bearbeiten">
+                    <i data-lucide="pencil"></i>
+                </button>
+                <button type="button" class="mini-action-btn danger" onclick="deleteTask(${task.id})" title="Löschen">
+                    <i data-lucide="trash-2"></i>
+                </button>
+            </div>
+        </div>
+        ${task.note ? `<div class="task-note-box">${escapeHtml(task.note)}</div>` : ''}
+    `;
+    return div;
+}
+
 function renderDashboardTasks() {
     const listEl = document.getElementById('todayTasksQuickList');
     const dayTasks = tasks.filter(t => t.date === activeDate);
     listEl.innerHTML = '';
 
     if (dayTasks.length === 0) {
-        listEl.innerHTML = '<p style="font-size: 13px; color: var(--text-muted);">Keine Aufgaben für dieses Datum eingetragen.</p>';
+        listEl.innerHTML = '<p style="font-size: 13px; color: var(--text-muted);">Keine Aufgaben für dieses Datum. Klicke oben auf „Neue Aufgabe“.</p>';
         return;
     }
 
     dayTasks.forEach(task => {
-        const div = document.createElement('div');
-        div.className = 'task-item';
-        div.innerHTML = `
-            <label class="task-check-area">
-                <input type="checkbox" ${task.done ? 'checked' : ''} onchange="toggleTask(${task.id})">
-                <span class="task-text ${task.done ? 'completed' : ''}">${escapeHtml(task.title)}</span>
-            </label>
-            <div class="task-actions">
-                <span class="subject-badge">${task.subject}</span>
-                <button type="button" class="mini-action-btn" onclick="editTaskTitle(${task.id})" title="Bearbeiten">
-                    <i data-lucide="pencil"></i>
-                </button>
-                <button type="button" class="delete-btn" onclick="deleteTask(${task.id})" title="Löschen">
-                    <i data-lucide="trash-2"></i>
-                </button>
-            </div>
-        `;
-        listEl.appendChild(div);
+        listEl.appendChild(createTaskCardElement(task, false));
     });
     if (window.lucide) lucide.createIcons();
 }
 
-function addQuickDashboardTask(event) {
-    event.preventDefault();
-    const input = document.getElementById('quickDashTaskInput');
-    const subject = document.getElementById('quickDashTaskSubject').value;
-    const title = input.value.trim();
-    if (!title) return;
-
-    tasks.unshift({ id: Date.now(), date: activeDate, title, subject, done: false });
-    input.value = '';
-    saveAndRenderAllTasks();
-}
-
-// Tagesnotizen (Notes)
 function renderDayNotes() {
     document.getElementById('dayNotesInput').value = dayNotesMap[activeDate] || '';
     document.getElementById('noteSaveStatus').innerText = 'Gespeichert';
@@ -454,7 +659,7 @@ function saveDayNote() {
     document.getElementById('noteSaveStatus').innerText = 'Gespeichert ✓';
 }
 
-// ==================== VOLLSTÄNDIGER KALENDER (ALLE JAHRE & RÜCKBLICK) ====================
+// ==================== VOLLSTÄNDIGER KALENDER ====================
 function initCalendarSelectors() {
     const monthSelect = document.getElementById('calMonthSelect');
     const yearSelect = document.getElementById('calYearSelect');
@@ -465,7 +670,6 @@ function initCalendarSelectors() {
 
     monthSelect.innerHTML = months.map((m, idx) => `<option value="${idx}">${m}</option>`).join('');
 
-    // Jahre von 2020 bis 2035 für volle Rückblicke und Zukunftsplanung
     let yearsHtml = '';
     for (let y = 2020; y <= 2035; y++) {
         yearsHtml += `<option value="${y}">${y}</option>`;
@@ -507,7 +711,6 @@ function renderFullCalendar() {
     grid.innerHTML = '';
 
     const firstDayOfMonth = new Date(calViewYear, calViewMonth, 1);
-    // Montag = 0 ... Sonntag = 6
     let startOffset = firstDayOfMonth.getDay() - 1;
     if (startOffset < 0) startOffset = 6;
 
@@ -558,10 +761,7 @@ function renderCalendarDayDetails() {
     const dayBlocks = (dayBlocksMap[calSelectedDate] || []).sort((a, b) => a.start.localeCompare(b.start));
     const dayNote = dayNotesMap[calSelectedDate] || '';
 
-    let html = '';
-
-    // Zeitplan-Rückblick
-    html += `<div class="cal-detail-section"><h5>Zeitplan (${dayBlocks.length})</h5>`;
+    let html = `<div class="cal-detail-section"><h5>Zeitplan (${dayBlocks.length})</h5>`;
     if (dayBlocks.length === 0) {
         html += `<p style="color: var(--text-muted);">Keine Zeitblöcke gespeichert.</p>`;
     } else {
@@ -571,19 +771,17 @@ function renderCalendarDayDetails() {
     }
     html += `</div>`;
 
-    // Aufgaben-Rückblick
     html += `<div class="cal-detail-section"><h5>Aufgaben (${dayTasks.length})</h5>`;
     if (dayTasks.length === 0) {
         html += `<p style="color: var(--text-muted);">Keine Aufgaben für diesen Tag.</p>`;
     } else {
         html += `<ul class="cal-detail-list">` + dayTasks.map(t =>
-            `<li>${t.done ? '✅' : '⬜'} <strong>[${t.subject}]</strong> ${escapeHtml(t.title)}</li>`
+            `<li>${t.done ? '✅' : '⬜'} <strong>[${escapeHtml(t.folder)}]</strong> ${escapeHtml(t.title)} ${t.timeStart ? `(${t.timeStart})` : ''}</li>`
         ).join('') + `</ul>`;
     }
     html += `</div>`;
 
-    // Notiz-Rückblick
-    html += `<div class="cal-detail-section"><h5>Notizen</h5>`;
+    html += `<div class="cal-detail-section"><h5>Tagesnotizen</h5>`;
     if (!dayNote) {
         html += `<p style="color: var(--text-muted);">Keine Notizen vorhanden.</p>`;
     } else {
@@ -599,40 +797,30 @@ function openSelectedCalDayInToday() {
     switchTab('heute');
 }
 
-// ==================== ALLE AUFGABEN & FORTSCHRITT ====================
+// ==================== ALLE AUFGABEN & ORDNER-FILTER ====================
 function renderTasks() {
     const listEl = document.getElementById('taskList');
     listEl.innerHTML = '';
 
     const visibleTasks = tasks.filter(task => {
-        if (currentTaskFilter === 'open') return !task.done;
-        if (currentTaskFilter === 'done') return task.done;
-        return true;
+        const matchesFolder = (selectedFolderFilter === 'ALL') || (task.folder === selectedFolderFilter);
+        const matchesStatus =
+            (currentTaskFilter === 'open' && !task.done) ||
+            (currentTaskFilter === 'done' && task.done) ||
+            (currentTaskFilter === 'all');
+        return matchesFolder && matchesStatus;
     });
 
-    visibleTasks.forEach(task => {
-        const div = document.createElement('div');
-        div.className = 'task-item';
-        div.innerHTML = `
-            <label class="task-check-area">
-                <input type="checkbox" ${task.done ? 'checked' : ''} onchange="toggleTask(${task.id})">
-                <span class="task-text ${task.done ? 'completed' : ''}">${escapeHtml(task.title)}</span>
-            </label>
-            <div class="task-actions">
-                <span class="date-tag">${task.date || ''}</span>
-                <span class="subject-badge">${task.subject}</span>
-                <button type="button" class="mini-action-btn" onclick="editTaskTitle(${task.id})" title="Bearbeiten">
-                    <i data-lucide="pencil"></i>
-                </button>
-                <button type="button" class="delete-btn" onclick="deleteTask(${task.id})" title="Löschen">
-                    <i data-lucide="trash-2"></i>
-                </button>
-            </div>
-        `;
-        listEl.appendChild(div);
-    });
+    if (visibleTasks.length === 0) {
+        listEl.innerHTML = '<p style="font-size: 13px; color: var(--text-muted); padding: 12px;">Keine Aufgaben in diesem Ordner/Filter vorhanden.</p>';
+    } else {
+        visibleTasks.forEach(task => {
+            listEl.appendChild(createTaskCardElement(task, true));
+        });
+    }
 
     updateDailyGoalProgress();
+    renderFoldersUI();
     if (window.lucide) lucide.createIcons();
 }
 
@@ -645,35 +833,6 @@ function updateDailyGoalProgress() {
     document.getElementById('progressFill').style.width = `${percent}%`;
     document.getElementById('targetStatus').innerText = `${doneCount} / ${goal}`;
     document.getElementById('targetSubText').innerText = `${goal} Aufgaben erledigen (${percent}%)`;
-}
-
-function addTask(event) {
-    event.preventDefault();
-    const input = document.getElementById('taskInput');
-    const dateVal = document.getElementById('taskDateInput').value || activeDate;
-    const subject = document.getElementById('taskSubject').value;
-    const errorEl = document.getElementById('taskError');
-    const title = input.value.trim();
-
-    if (!title) {
-        showError(errorEl, 'Bitte gib eine Aufgabe ein, bevor du speicherst.');
-        return;
-    }
-
-    errorEl.classList.add('hidden');
-    tasks.unshift({ id: Date.now(), date: dateVal, title, subject, done: false });
-    input.value = '';
-    saveAndRenderAllTasks();
-}
-
-function editTaskTitle(id) {
-    const task = tasks.find(t => t.id === id);
-    if (!task) return;
-    const updated = prompt('Aufgabe bearbeiten:', task.title);
-    if (updated !== null && updated.trim().length > 0) {
-        task.title = updated.trim();
-        saveAndRenderAllTasks();
-    }
 }
 
 function toggleTask(id) {
@@ -694,7 +853,7 @@ function setTaskFilter(filter, btnEl) {
 }
 
 function saveAndRenderAllTasks() {
-    localStorage.setItem('myday_tasks_v2', JSON.stringify(tasks));
+    localStorage.setItem('myday_tasks_v3', JSON.stringify(tasks));
     renderTasks();
     renderDashboardTasks();
     renderFullCalendar();
@@ -708,141 +867,4 @@ let isBreakMode = false;
 function updateTimerUI() {
     const mins = Math.floor(timerSeconds / 60);
     const secs = timerSeconds % 60;
-    document.getElementById('timerDisplay').innerText =
-        `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-}
-
-function startTimer() {
-    if (timerInterval) return;
-    timerInterval = setInterval(() => {
-        if (timerSeconds > 0) {
-            timerSeconds--;
-            updateTimerUI();
-        } else {
-            pauseTimer();
-            triggerNotification('MyDay Timer', 'Die Zeit ist abgelaufen!');
-        }
-    }, 1000);
-}
-
-function pauseTimer() {
-    clearInterval(timerInterval);
-    timerInterval = null;
-}
-
-function switchTimerMode() {
-    pauseTimer();
-    isBreakMode = !isBreakMode;
-    timerSeconds = isBreakMode ? 10 * 60 : 45 * 60;
-    document.getElementById('timerStatusBadge').innerText =
-        isBreakMode ? 'Pausenmodus (10 Min)' : 'Fokusmodus (45 Min)';
-    updateTimerUI();
-}
-
-function requestNotifications() {
-    if ('Notification' in window) {
-        Notification.requestPermission().then(permission => {
-            if (permission === 'granted') {
-                triggerNotification('MyDay', 'Benachrichtigungen sind aktiviert.');
-            }
-        });
-    }
-}
-
-function triggerNotification(title, body) {
-    if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification(title, { body, icon: 'icon.png' });
-    }
-}
-
-// ==================== KI-LERNHILFE ====================
-function saveApiKey() {
-    const key = document.getElementById('geminiKeyInput').value.trim();
-    localStorage.setItem('myday_gemini_key', key);
-}
-
-function sendQuickPrompt(text) {
-    document.getElementById('aiPromptInput').value = text;
-    handleAiChat(new Event('submit'));
-}
-
-async function handleAiChat(event) {
-    event.preventDefault();
-    const input = document.getElementById('aiPromptInput');
-    const question = input.value.trim();
-    if (!question) return;
-
-    const chatBox = document.getElementById('chatMessages');
-    chatBox.innerHTML += `<div class="chat-bubble user">${escapeHtml(question)}</div>`;
-    input.value = '';
-    chatBox.scrollTop = chatBox.scrollHeight;
-
-    const apiKey = localStorage.getItem('myday_gemini_key');
-
-    if (apiKey && navigator.onLine) {
-        try {
-            const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    contents: [{ parts: [{ text: `Du bist ein freundlicher Lernassistent für Schüler. Erkläre kurz und strukturiert auf Deutsch: ${question}` }] }]
-                })
-            });
-            const data = await response.json();
-            const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || 'Keine Antwort erhalten.';
-            chatBox.innerHTML += `<div class="chat-bubble ai">${escapeHtml(reply)}</div>`;
-        } catch (err) {
-            chatBox.innerHTML += `<div class="chat-bubble ai">Verbindungsfehler zur KI. Prüfe deinen API-Key im Profil.</div>`;
-        }
-    } else {
-        setTimeout(() => {
-            const fallbackReply = generateLocalTutorResponse(question);
-            chatBox.innerHTML += `<div class="chat-bubble ai">${fallbackReply}</div>`;
-            chatBox.scrollTop = chatBox.scrollHeight;
-        }, 400);
-    }
-    chatBox.scrollTop = chatBox.scrollHeight;
-}
-
-function generateLocalTutorResponse(q) {
-    const lower = q.toLowerCase();
-    if (lower.includes('mathe') || lower.includes('gleichung')) {
-        return '<strong>Schritt 1:</strong> Schreibe alle gegebenen Werte heraus.<br><strong>Schritt 2:</strong> Stelle die gesuchte Variable auf eine Seite um.<br><strong>Tipp:</strong> Mache am Ende die Probe!';
-    }
-    if (lower.includes('tipp')) {
-        return '<strong>Lern-Tipp:</strong> Arbeite 45 Minuten konzentriert mit dem Fokus-Timer oben und erkläre dir den Stoff danach in 3 eigenen Sätzen laut.';
-    }
-    return '<strong>Schritt-für-Schritt-Plan:</strong><br>1. Aufgabenstellung genau lesen und Schlüsselwörter markieren.<br>2. In kleine Teilaufgaben zerlegen.<br>3. Lösung überprüfen. <em>(Für freie KI-Antworten kannst du im Profil einen Gemini API-Key hinterlegen.)</em>';
-}
-
-// ==================== EINSTELLUNGEN & PWA INSTALL ====================
-function toggleDarkMode() {
-    const enabled = document.getElementById('darkModeSwitch').checked;
-    document.body.classList.toggle('dark-mode', enabled);
-    localStorage.setItem('myday_darkmode', enabled);
-}
-
-let deferredInstallPrompt = null;
-window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    deferredInstallPrompt = e;
-    document.getElementById('pwaInstallBtn').classList.remove('hidden');
-});
-
-function triggerPwaInstall() {
-    if (deferredInstallPrompt) {
-        deferredInstallPrompt.prompt();
-        deferredInstallPrompt = null;
-    }
-}
-
-function showError(element, message) {
-    element.innerText = message;
-    element.classList.remove('hidden');
-}
-
-function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-}
+    document.
