@@ -7,12 +7,11 @@ if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || wi
     });
 }
 
-// ==================== OPTIONAL: EMAILJS KONFIGURATION ====================
-// Falls du echte E-Mails versenden willst, trage hier deine kostenlosen EmailJS-IDs ein:
+// ==================== EMAILJS KONFIGURATION ====================
 const EMAILJS_CONFIG = {
-    serviceId: '',   // z. B. 'service_tumilns'
-    templateId: '',  // z. B. 'template_2ntcfcb'
-    publicKey: ''    // z. B. 'E2lW3UvGhPOMuCoe6'
+    serviceId: 'service_tumilns',
+    templateId: 'template_2ntcfcb',
+    publicKey: 'E2lW3UvGhPOMuCoe6'
 };
 
 // ==================== DATUMS-HILFSFUNKTIONEN ====================
@@ -52,7 +51,6 @@ let calViewYear = new Date().getFullYear();
 let calViewMonth = new Date().getMonth();
 let calSelectedDate = activeDate;
 
-// Sauberer Start: Nur der Standard-Ordner "Sonstiges", keine vorgefertigten Aufgaben
 let folders = ['Sonstiges'];
 let selectedFolderFilter = 'ALL';
 let currentTaskFilter = 'all';
@@ -61,7 +59,6 @@ let tasks = [];
 let taskTemplates = [];
 let dayNotesMap = {};
 
-// Lädt die persönlichen Daten genau für den eingeloggten Account (Datenbank-Trennung nach E-Mail)
 function getStorageKey(base) {
     const accountId = currentUser ? currentUser.email : 'guest';
     return `${base}_${accountId}`;
@@ -130,6 +127,7 @@ function switchAuthMode(mode) {
 async function handleAuthSubmit(event) {
     event.preventDefault();
     const errorEl = document.getElementById('authError');
+    const submitBtn = document.getElementById('authSubmitBtn');
     const name = document.getElementById('authName').value.trim();
     const email = document.getElementById('authEmail').value.trim().toLowerCase();
     const password = document.getElementById('authPassword').value;
@@ -155,7 +153,6 @@ async function handleAuthSubmit(event) {
             return;
         }
 
-        // 6-stelligen Bestätigungscode generieren
         const code = String(Math.floor(100000 + Math.random() * 900000));
         pendingRegistration = {
             name,
@@ -166,8 +163,14 @@ async function handleAuthSubmit(event) {
         };
 
         errorEl.classList.add('hidden');
+        submitBtn.disabled = true;
+        submitBtn.innerText = 'Code wird gesendet...';
+
         await sendVerificationEmail(email, name, code);
-        showVerificationStep(email, code);
+
+        submitBtn.disabled = false;
+        submitBtn.innerText = 'Bestätigungscode senden';
+        showVerificationStep(email);
     } else {
         const found = users.find(u => u.email === email && u.password === password);
         if (!found) {
@@ -186,7 +189,7 @@ async function sendVerificationEmail(email, name, code) {
 
     if (EMAILJS_CONFIG.serviceId && EMAILJS_CONFIG.templateId && EMAILJS_CONFIG.publicKey && navigator.onLine) {
         try {
-            await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+            const res = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -200,15 +203,16 @@ async function sendVerificationEmail(email, name, code) {
                     }
                 })
             });
-            fallbackBox.classList.add('hidden');
-            return;
+            if (res.ok) {
+                fallbackBox.classList.add('hidden');
+                return;
+            }
         } catch (err) {
             console.log('EmailJS Fallback aktiv:', err);
         }
     }
 
-    // Fallback-Anzeige für Offline- / Schulprojekt-Betrieb ohne externen Mailserver
-    fallbackBox.innerHTML = `<strong>Hinweis (Simulierter Posteingang):</strong> Dein Bestätigungscode für <em>${escapeHtml(email)}</em> lautet: <strong style="font-size:16px; letter-spacing:2px;">${code}</strong>`;
+    fallbackBox.innerHTML = `<strong>Hinweis (Offline-/Fallback-Modus):</strong> Dein Bestätigungscode für <em>${escapeHtml(email)}</em> lautet: <strong style="font-size:16px; letter-spacing:2px;">${code}</strong>`;
     fallbackBox.classList.remove('hidden');
 }
 
@@ -225,9 +229,12 @@ function showVerificationStep(email) {
 
 function cancelVerification() {
     pendingRegistration = null;
-    document.getElementById('verifyCodeForm').classList.add('hidden');
-    document.getElementById('authForm').classList.remove('hidden');
-    document.getElementById('guestOptionBlock').classList.remove('hidden');
+    const verifyForm = document.getElementById('verifyCodeForm');
+    const authForm = document.getElementById('authForm');
+    const guestBlock = document.getElementById('guestOptionBlock');
+    if (verifyForm) verifyForm.classList.add('hidden');
+    if (authForm) authForm.classList.remove('hidden');
+    if (guestBlock) guestBlock.classList.remove('hidden');
 }
 
 function handleVerifyCode(event) {
@@ -245,7 +252,6 @@ function handleVerifyCode(event) {
         return;
     }
 
-    // Account verifiziert in der Benutzer-Datenbank speichern
     const users = JSON.parse(localStorage.getItem('myday_users_db')) || [];
     const verifiedUser = {
         name: pendingRegistration.name,
@@ -299,7 +305,8 @@ function syncUserUI() {
     document.getElementById('greetingText').innerText = `Guten Morgen, ${currentUser.name}`;
     document.getElementById('profileDisplayName').innerText = currentUser.name;
     document.getElementById('profileDisplayEmail').innerText = currentUser.email === 'gast@lokal' ? 'Lokaler Gast-Modus' : currentUser.email;
-    document.getElementById('profileAccountBadge').innerText = currentUser.verified ? 'Verifiziertes Konto ✓' : 'Gast-Sitzung';
+    const badgeEl = document.getElementById('profileAccountBadge');
+    if (badgeEl) badgeEl.innerText = currentUser.verified ? 'Verifiziertes Konto ✓' : 'Gast-Sitzung';
     document.getElementById('settingNameInput').value = currentUser.name;
     document.getElementById('profileInitials').innerText = currentUser.name.substring(0, 2).toUpperCase();
     document.getElementById('geminiKeyInput').value = localStorage.getItem('myday_gemini_key') || '';
@@ -311,7 +318,6 @@ function updateUserProfile() {
         currentUser.name = newName;
         localStorage.setItem('myday_current_user', JSON.stringify(currentUser));
 
-        // Auch in der Benutzer-Datenbank aktualisieren
         const users = JSON.parse(localStorage.getItem('myday_users_db')) || [];
         const updatedUsers = users.map(u => u.email === currentUser.email ? { ...u, name: newName } : u);
         localStorage.setItem('myday_users_db', JSON.stringify(updatedUsers));
@@ -342,7 +348,7 @@ function switchTab(screenName, btnEl) {
     if (window.lucide) lucide.createIcons();
 }
 
-// ==================== ORDNER-VERWALTUNG (NUR "SONSTIGES" ALS STANDARD) ====================
+// ==================== ORDNER-VERWALTUNG ====================
 function saveFolders() {
     localStorage.setItem(getStorageKey('myday_folders'), JSON.stringify(folders));
 }
@@ -1037,7 +1043,6 @@ function renderTasks() {
     if (window.lucide) lucide.createIcons();
 }
 
-// Dynamisches Tagesziel: richtet sich immer exakt nach den Aufgaben dieses Tages
 function updateDailyGoalProgress() {
     const dayTasks = tasks.filter(t => isTaskActiveOnDate(t, activeDate));
     const totalCount = dayTasks.length;
