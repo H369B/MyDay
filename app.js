@@ -7,6 +7,14 @@ if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || wi
     });
 }
 
+// ==================== OPTIONAL: EMAILJS KONFIGURATION ====================
+// Falls du echte E-Mails versenden willst, trage hier deine kostenlosen EmailJS-IDs ein:
+const EMAILJS_CONFIG = {
+    serviceId: '',   // z. B. 'service_xxxxxxx'
+    templateId: '',  // z. B. 'template_xxxxxxx'
+    publicKey: ''    // z. B. 'user_xxxxxxxxx'
+};
+
 // ==================== DATUMS-HILFSFUNKTIONEN ====================
 function getTodayISO() {
     const now = new Date();
@@ -18,7 +26,7 @@ function getTodayISO() {
 
 function getWeekdayFromISO(isoStr) {
     const [y, m, d] = isoStr.split('-').map(Number);
-    return new Date(y, m - 1, d).getDay(); // 0 = So, 1 = Mo, ..., 6 = Sa
+    return new Date(y, m - 1, d).getDay();
 }
 
 function formatGermanDate(isoStr) {
@@ -34,83 +42,40 @@ function formatGermanDate(isoStr) {
 
 const WEEKDAY_NAMES_SHORT = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 
-// ==================== ZUSTAND, ORDNER, ROUTINEN & VORLAGEN ====================
+// ==================== ZUSTAND & BENUTZER-DATENBANK ====================
 let authMode = 'login';
 let currentUser = JSON.parse(localStorage.getItem('myday_current_user')) || null;
+let pendingRegistration = null;
 
 let activeDate = getTodayISO();
 let calViewYear = new Date().getFullYear();
 let calViewMonth = new Date().getMonth();
 let calSelectedDate = activeDate;
 
-let folders = JSON.parse(localStorage.getItem('myday_folders')) || ['Allgemein', 'Schule', 'Sport'];
+// Sauberer Start: Nur der Standard-Ordner "Sonstiges", keine vorgefertigten Aufgaben
+let folders = ['Sonstiges'];
 let selectedFolderFilter = 'ALL';
 let currentTaskFilter = 'all';
 
-// Aufgaben-Modell (unterstützt einmalige Aufgaben + wöchentliche Routinen + Verschiebe-Ausnahmen)
-let tasks = JSON.parse(localStorage.getItem('myday_tasks_v4')) || [
-    {
-        id: 1,
-        title: 'Gym: Brust & Trizeps',
-        folder: 'Sport',
-        timeStart: '17:00',
-        timeEnd: '18:15',
-        note: 'Bankdrücken 3x10, Schrägbank 3x12, Dips 3xMax',
-        repeatType: 'weekly',
-        repeatDays: [1], // Jeden Montag
-        startDate: getTodayISO(),
-        doneDates: [],
-        skippedDates: []
-    },
-    {
-        id: 2,
-        title: 'Gym: Beine & Schultern',
-        folder: 'Sport',
-        timeStart: '17:00',
-        timeEnd: '18:15',
-        note: 'Kniebeugen 4x8, Beinpresse 3x12, Seitheben 4x15',
-        repeatType: 'weekly',
-        repeatDays: [5], // Jeden Freitag
-        startDate: getTodayISO(),
-        doneDates: [],
-        skippedDates: []
-    },
-    {
-        id: 3,
-        title: 'Aufgaben 3–7 bearbeiten',
-        folder: 'Schule',
-        date: getTodayISO(),
-        timeStart: '14:30',
-        timeEnd: '15:15',
-        note: 'Formeln auf Seite 40 vorher nochmal ansehen.',
-        repeatType: 'none',
-        done: false
-    }
-];
+let tasks = [];
+let taskTemplates = [];
+let dayNotesMap = {};
 
-// Gespeicherte Vorlagen (Templates)
-let taskTemplates = JSON.parse(localStorage.getItem('myday_templates')) || [
-    {
-        id: 501,
-        title: 'Gym: Brust & Trizeps',
-        folder: 'Sport',
-        timeStart: '17:00',
-        timeEnd: '18:15',
-        note: 'Bankdrücken 3x10, Schrägbank 3x12, Dips 3xMax'
-    },
-    {
-        id: 502,
-        title: 'Gym: Beine & Schultern',
-        folder: 'Sport',
-        timeStart: '17:00',
-        timeEnd: '18:15',
-        note: 'Kniebeugen 4x8, Beinpresse 3x12, Seitheben 4x15'
-    }
-];
+// Lädt die persönlichen Daten genau für den eingeloggten Account (Datenbank-Trennung nach E-Mail)
+function getStorageKey(base) {
+    const accountId = currentUser ? currentUser.email : 'guest';
+    return `${base}_${accountId}`;
+}
 
-let dayNotesMap = JSON.parse(localStorage.getItem('myday_day_notes')) || {};
+function loadAccountData() {
+    folders = JSON.parse(localStorage.getItem(getStorageKey('myday_folders'))) || ['Sonstiges'];
+    if (!folders.includes('Sonstiges')) folders.unshift('Sonstiges');
 
-// Prüft, ob eine Aufgabe/Routine an einem bestimmten Datum (YYYY-MM-DD) aktiv ist
+    tasks = JSON.parse(localStorage.getItem(getStorageKey('myday_tasks'))) || [];
+    taskTemplates = JSON.parse(localStorage.getItem(getStorageKey('myday_templates'))) || [];
+    dayNotesMap = JSON.parse(localStorage.getItem(getStorageKey('myday_notes'))) || {};
+}
+
 function isTaskActiveOnDate(task, isoDate) {
     if (task.repeatType === 'weekly') {
         if (task.startDate && isoDate < task.startDate) return false;
@@ -149,26 +114,25 @@ document.addEventListener('DOMContentLoaded', () => {
     if (window.lucide) lucide.createIcons();
 });
 
-// ==================== AUTHENTIFIZIERUNG ====================
+// ==================== AUTHENTIFIZIERUNG & E-MAIL-BESTÄTIGUNG ====================
 function switchAuthMode(mode) {
     authMode = mode;
+    cancelVerification();
     document.getElementById('authError').classList.add('hidden');
     document.getElementById('tabLogin').classList.toggle('active', mode === 'login');
     document.getElementById('tabRegister').classList.toggle('active', mode === 'register');
 
     const isRegister = mode === 'register';
     document.getElementById('nameFieldGroup').classList.toggle('hidden', !isRegister);
-    document.getElementById('targetFieldGroup').classList.toggle('hidden', !isRegister);
-    document.getElementById('authSubmitBtn').innerText = isRegister ? 'Konto erstellen' : 'Anmelden';
+    document.getElementById('authSubmitBtn').innerText = isRegister ? 'Bestätigungscode senden' : 'Anmelden';
 }
 
-function handleAuthSubmit(event) {
+async function handleAuthSubmit(event) {
     event.preventDefault();
     const errorEl = document.getElementById('authError');
     const name = document.getElementById('authName').value.trim();
     const email = document.getElementById('authEmail').value.trim().toLowerCase();
     const password = document.getElementById('authPassword').value;
-    const dailyTarget = parseInt(document.getElementById('authTarget').value, 10) || 3;
 
     if (authMode === 'register' && name.length < 2) {
         showError(errorEl, 'Bitte gib einen gültigen Vornamen ein (mind. 2 Zeichen).');
@@ -183,17 +147,27 @@ function handleAuthSubmit(event) {
         return;
     }
 
-    const users = JSON.parse(localStorage.getItem('myday_users')) || [];
+    const users = JSON.parse(localStorage.getItem('myday_users_db')) || [];
 
     if (authMode === 'register') {
         if (users.some(u => u.email === email)) {
-            showError(errorEl, 'Diese E-Mail-Adresse ist bereits registriert.');
+            showError(errorEl, 'Für diese E-Mail-Adresse existiert bereits ein Konto.');
             return;
         }
-        const newUser = { name, email, password, dailyTarget };
-        users.push(newUser);
-        localStorage.setItem('myday_users', JSON.stringify(users));
-        currentUser = newUser;
+
+        // 6-stelligen Bestätigungscode generieren
+        const code = String(Math.floor(100000 + Math.random() * 900000));
+        pendingRegistration = {
+            name,
+            email,
+            password,
+            code,
+            createdAt: new Date().toISOString()
+        };
+
+        errorEl.classList.add('hidden');
+        await sendVerificationEmail(email, name, code);
+        showVerificationStep(email, code);
     } else {
         const found = users.find(u => u.email === email && u.password === password);
         if (!found) {
@@ -201,15 +175,99 @@ function handleAuthSubmit(event) {
             return;
         }
         currentUser = found;
+        localStorage.setItem('myday_current_user', JSON.stringify(currentUser));
+        errorEl.classList.add('hidden');
+        showMainApp();
+    }
+}
+
+async function sendVerificationEmail(email, name, code) {
+    const fallbackBox = document.getElementById('demoCodeFallbackBox');
+
+    if (EMAILJS_CONFIG.serviceId && EMAILJS_CONFIG.templateId && EMAILJS_CONFIG.publicKey && navigator.onLine) {
+        try {
+            await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    service_id: EMAILJS_CONFIG.serviceId,
+                    template_id: EMAILJS_CONFIG.templateId,
+                    user_id: EMAILJS_CONFIG.publicKey,
+                    template_params: {
+                        to_email: email,
+                        to_name: name,
+                        verification_code: code
+                    }
+                })
+            });
+            fallbackBox.classList.add('hidden');
+            return;
+        } catch (err) {
+            console.log('EmailJS Fallback aktiv:', err);
+        }
     }
 
+    // Fallback-Anzeige für Offline- / Schulprojekt-Betrieb ohne externen Mailserver
+    fallbackBox.innerHTML = `<strong>Hinweis (Simulierter Posteingang):</strong> Dein Bestätigungscode für <em>${escapeHtml(email)}</em> lautet: <strong style="font-size:16px; letter-spacing:2px;">${code}</strong>`;
+    fallbackBox.classList.remove('hidden');
+}
+
+function showVerificationStep(email) {
+    document.getElementById('authForm').classList.add('hidden');
+    document.getElementById('guestOptionBlock').classList.add('hidden');
+    document.getElementById('verifyCodeForm').classList.remove('hidden');
+    document.getElementById('verifyError').classList.add('hidden');
+    document.getElementById('verificationCodeInput').value = '';
+    document.getElementById('verifyEmailHint').innerText = `Wir haben einen 6-stelligen Code an ${email} gesendet.`;
+    document.getElementById('verificationCodeInput').focus();
+    if (window.lucide) lucide.createIcons();
+}
+
+function cancelVerification() {
+    pendingRegistration = null;
+    document.getElementById('verifyCodeForm').classList.add('hidden');
+    document.getElementById('authForm').classList.remove('hidden');
+    document.getElementById('guestOptionBlock').classList.remove('hidden');
+}
+
+function handleVerifyCode(event) {
+    event.preventDefault();
+    const errorEl = document.getElementById('verifyError');
+    const entered = document.getElementById('verificationCodeInput').value.trim();
+
+    if (!pendingRegistration) {
+        cancelVerification();
+        return;
+    }
+
+    if (entered !== pendingRegistration.code) {
+        showError(errorEl, 'Falscher Bestätigungscode. Bitte prüfe die 6 Ziffern.');
+        return;
+    }
+
+    // Account verifiziert in der Benutzer-Datenbank speichern
+    const users = JSON.parse(localStorage.getItem('myday_users_db')) || [];
+    const verifiedUser = {
+        name: pendingRegistration.name,
+        email: pendingRegistration.email,
+        password: pendingRegistration.password,
+        verified: true,
+        createdAt: pendingRegistration.createdAt
+    };
+
+    users.push(verifiedUser);
+    localStorage.setItem('myday_users_db', JSON.stringify(users));
+
+    currentUser = verifiedUser;
     localStorage.setItem('myday_current_user', JSON.stringify(currentUser));
-    errorEl.classList.add('hidden');
+    pendingRegistration = null;
+
+    cancelVerification();
     showMainApp();
 }
 
 function loginAsDemo() {
-    currentUser = { name: 'Hryhorii', email: 'demo@myday.de', dailyTarget: 3 };
+    currentUser = { name: 'Gast', email: 'gast@lokal', verified: false };
     localStorage.setItem('myday_current_user', JSON.stringify(currentUser));
     showMainApp();
 }
@@ -225,6 +283,7 @@ function showMainApp() {
     document.getElementById('authView').classList.add('hidden');
     document.getElementById('mainApp').classList.remove('hidden');
 
+    loadAccountData();
     document.getElementById('activeDatePicker').value = activeDate;
 
     syncUserUI();
@@ -239,23 +298,25 @@ function syncUserUI() {
     if (!currentUser) return;
     document.getElementById('greetingText').innerText = `Guten Morgen, ${currentUser.name}`;
     document.getElementById('profileDisplayName').innerText = currentUser.name;
-    document.getElementById('profileDisplayEmail').innerText = currentUser.email;
+    document.getElementById('profileDisplayEmail').innerText = currentUser.email === 'gast@lokal' ? 'Lokaler Gast-Modus' : currentUser.email;
+    document.getElementById('profileAccountBadge').innerText = currentUser.verified ? 'Verifiziertes Konto ✓' : 'Gast-Sitzung';
     document.getElementById('settingNameInput').value = currentUser.name;
-    document.getElementById('settingTargetInput').value = currentUser.dailyTarget || 3;
     document.getElementById('profileInitials').innerText = currentUser.name.substring(0, 2).toUpperCase();
     document.getElementById('geminiKeyInput').value = localStorage.getItem('myday_gemini_key') || '';
 }
 
 function updateUserProfile() {
     const newName = document.getElementById('settingNameInput').value.trim();
-    const newTarget = parseInt(document.getElementById('settingTargetInput').value, 10);
+    if (newName.length >= 2) {
+        currentUser.name = newName;
+        localStorage.setItem('myday_current_user', JSON.stringify(currentUser));
 
-    if (newName.length >= 2) currentUser.name = newName;
-    if (newTarget >= 1 && newTarget <= 15) currentUser.dailyTarget = newTarget;
-
-    localStorage.setItem('myday_current_user', JSON.stringify(currentUser));
+        // Auch in der Benutzer-Datenbank aktualisieren
+        const users = JSON.parse(localStorage.getItem('myday_users_db')) || [];
+        const updatedUsers = users.map(u => u.email === currentUser.email ? { ...u, name: newName } : u);
+        localStorage.setItem('myday_users_db', JSON.stringify(updatedUsers));
+    }
     syncUserUI();
-    updateDailyGoalProgress();
 }
 
 // ==================== NAVIGATION ====================
@@ -281,9 +342,9 @@ function switchTab(screenName, btnEl) {
     if (window.lucide) lucide.createIcons();
 }
 
-// ==================== ORDNER-VERWALTUNG ====================
+// ==================== ORDNER-VERWALTUNG (NUR "SONSTIGES" ALS STANDARD) ====================
 function saveFolders() {
-    localStorage.setItem('myday_folders', JSON.stringify(folders));
+    localStorage.setItem(getStorageKey('myday_folders'), JSON.stringify(folders));
 }
 
 function addNewFolder(folderName) {
@@ -300,7 +361,7 @@ function addNewFolder(folderName) {
 }
 
 function createFolderPrompt() {
-    const name = prompt('Name für den neuen Ordner (z. B. Sport, Projekte, Privat):');
+    const name = prompt('Name für den neuen Ordner (z. B. Sport, Schule, Arbeit):');
     if (name && name.trim().length > 0) {
         const created = addNewFolder(name);
         if (created) {
@@ -313,9 +374,9 @@ function createFolderPrompt() {
 
 function deleteFolder(folderName, event) {
     event.stopPropagation();
-    if (folderName === 'Allgemein') return;
+    if (folderName === 'Sonstiges') return;
     folders = folders.filter(f => f !== folderName);
-    tasks = tasks.map(t => t.folder === folderName ? { ...t, folder: 'Allgemein' } : t);
+    tasks = tasks.map(t => t.folder === folderName ? { ...t, folder: 'Sonstiges' } : t);
     if (selectedFolderFilter === folderName) selectedFolderFilter = 'ALL';
     saveFolders();
     saveAndRenderAllTasks();
@@ -341,7 +402,7 @@ function renderFoldersUI() {
     folders.forEach(folder => {
         const count = tasks.filter(t => t.folder === folder).length;
         const isActive = selectedFolderFilter === folder;
-        const canDelete = folder !== 'Allgemein';
+        const canDelete = folder !== 'Sonstiges';
         html += `
             <button type="button" class="folder-pill ${isActive ? 'active' : ''}" onclick="selectFolderFilter('${escapeHtml(folder)}')">
                 <i data-lucide="folder" style="width:14px;height:14px;"></i>
@@ -412,7 +473,7 @@ function openTaskModal(editTaskId = null) {
 
         document.getElementById('modalTaskTimeStart').value = task.timeStart || '';
         document.getElementById('modalTaskTimeEnd').value = task.timeEnd || '';
-        document.getElementById('modalTaskFolder').value = task.folder || 'Allgemein';
+        document.getElementById('modalTaskFolder').value = task.folder || 'Sonstiges';
         document.getElementById('modalTaskNote').value = task.note || '';
     } else {
         document.getElementById('taskModalHeading').innerText = 'Neue Aufgabe hinzufügen';
@@ -478,7 +539,7 @@ function submitTaskModal(event) {
     const dateVal = document.getElementById('modalTaskDate').value || getTodayISO();
     const timeStart = document.getElementById('modalTaskTimeStart').value;
     const timeEnd = document.getElementById('modalTaskTimeEnd').value;
-    const folder = document.getElementById('modalTaskFolder').value || 'Allgemein';
+    const folder = document.getElementById('modalTaskFolder').value || 'Sonstiges';
     const note = document.getElementById('modalTaskNote').value.trim();
     const saveTemplate = document.getElementById('saveAsTemplateCheck').checked;
 
@@ -510,7 +571,7 @@ function submitTaskModal(event) {
             timeEnd,
             note
         });
-        localStorage.setItem('myday_templates', JSON.stringify(taskTemplates));
+        localStorage.setItem(getStorageKey('myday_templates'), JSON.stringify(taskTemplates));
     }
 
     if (editId) {
@@ -564,7 +625,6 @@ function openMoveTaskModal(taskId) {
             ? `„${task.title}“ nur für diesen Tag (${activeDate}) auf ein anderes Datum verschieben. Die nächsten Wochen bleiben unverändert.`
             : `„${task.title}“ auf ein neues Datum verschieben:`;
 
-    // Standardmäßig auf morgen vorschlagen
     const [y, m, d] = activeDate.split('-').map(Number);
     const tomorrow = new Date(y, m - 1, d + 1);
     const tomorrowIso = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
@@ -584,7 +644,6 @@ function confirmMoveTask(event) {
     if (!task) return;
 
     if (task.repeatType === 'weekly') {
-        // An diesem Tag überspringen und als einmalige Ersatz-Session am Zieldatum anlegen
         if (!task.skippedDates) task.skippedDates = [];
         if (!task.skippedDates.includes(activeDate)) {
             task.skippedDates.push(activeDate);
@@ -659,7 +718,7 @@ function confirmCopyDay(event) {
     saveAndRenderAllTasks();
 }
 
-// ==================== VORLAGEN (TEMPLATES) ====================
+// ==================== VORLAGEN ====================
 function openTemplatesModal() {
     document.getElementById('templateTargetDateLabel').innerText = formatGermanDate(activeDate);
     renderTemplatesList();
@@ -670,7 +729,7 @@ function openTemplatesModal() {
 function renderTemplatesList() {
     const container = document.getElementById('templatesListContainer');
     if (taskTemplates.length === 0) {
-        container.innerHTML = '<p style="font-size: 13px; color: var(--text-muted);">Noch keine Vorlagen gespeichert. Aktiviere beim Erstellen einer Aufgabe „Auch als Vorlage speichern“.</p>';
+        container.innerHTML = '<p style="font-size: 13px; color: var(--text-muted);">Noch keine Vorlagen gespeichert. Aktiviere beim Erstellen einer Aufgabe „Auch als wiederverwendbare Vorlage speichern“.</p>';
         return;
     }
 
@@ -715,11 +774,11 @@ function applyTemplateToActiveDate(tplId) {
 
 function deleteTemplate(tplId) {
     taskTemplates = taskTemplates.filter(t => t.id !== tplId);
-    localStorage.setItem('myday_templates', JSON.stringify(taskTemplates));
+    localStorage.setItem(getStorageKey('myday_templates'), JSON.stringify(taskTemplates));
     renderTemplatesList();
 }
 
-// ==================== HAUPTSCREEN: DATUM & DASHBOARD ====================
+// ==================== HAUPTSCREEN & AUTOMATISCHES TAGESZIEL ====================
 function setActiveDate(isoDate) {
     if (!isoDate) return;
     activeDate = isoDate;
@@ -748,7 +807,6 @@ function renderDashboardForDate() {
     updateDailyGoalProgress();
 }
 
-// Aufgaben-Karte HTML-Generator
 function createTaskCardElement(task, contextDate, showDateTag = false) {
     const div = document.createElement('div');
     div.className = 'task-item';
@@ -772,7 +830,7 @@ function createTaskCardElement(task, contextDate, showDateTag = false) {
                 ${repeatLabel ? `<span class="repeat-badge">${repeatLabel}</span>` : ''}
                 ${showDateTag && task.date ? `<span class="meta-tag">${task.date}</span>` : ''}
                 ${timeLabel ? `<span class="meta-tag">🕒 ${timeLabel}</span>` : ''}
-                <span class="subject-badge"><i data-lucide="folder"></i> ${escapeHtml(task.folder || 'Allgemein')}</span>
+                <span class="subject-badge"><i data-lucide="folder"></i> ${escapeHtml(task.folder || 'Sonstiges')}</span>
                 <button type="button" class="mini-action-btn" onclick="openMoveTaskModal(${task.id})" title="Auf anderes Datum verschieben">
                     <i data-lucide="calendar-arrow-up"></i> Schieben
                 </button>
@@ -798,7 +856,7 @@ function renderDashboardTasks() {
     listEl.innerHTML = '';
 
     if (dayTasks.length === 0) {
-        listEl.innerHTML = '<p style="font-size: 13px; color: var(--text-muted); padding: 8px 0;">Keine Aufgaben oder Routinen für diesen Tag. Klicke oben auf „Neue Aufgabe“ oder „Vorlagen“.</p>';
+        listEl.innerHTML = '<p style="font-size: 13px; color: var(--text-muted); padding: 8px 0;">Noch keine Aufgaben für diesen Tag. Klicke oben auf „Neue Aufgabe“.</p>';
         return;
     }
 
@@ -820,7 +878,7 @@ function saveDayNote() {
     } else {
         dayNotesMap[activeDate] = text;
     }
-    localStorage.setItem('myday_day_notes', JSON.stringify(dayNotesMap));
+    localStorage.setItem(getStorageKey('myday_notes'), JSON.stringify(dayNotesMap));
     document.getElementById('noteSaveStatus').innerText = 'Gespeichert ✓';
 }
 
@@ -950,7 +1008,7 @@ function openSelectedCalDayInToday() {
     switchTab('heute');
 }
 
-// ==================== ALLE AUFGABEN & ORDNER-FILTER ====================
+// ==================== ALLE AUFGABEN & AUTOMATISCHER FORTSCHRITT ====================
 function renderTasks() {
     const listEl = document.getElementById('taskList');
     listEl.innerHTML = '';
@@ -967,7 +1025,7 @@ function renderTasks() {
     });
 
     if (visibleTasks.length === 0) {
-        listEl.innerHTML = '<p style="font-size: 13px; color: var(--text-muted); padding: 12px;">Keine Aufgaben in diesem Ordner/Filter vorhanden.</p>';
+        listEl.innerHTML = '<p style="font-size: 13px; color: var(--text-muted); padding: 12px;">Noch keine Aufgaben in diesem Ordner vorhanden.</p>';
     } else {
         visibleTasks.forEach(task => {
             listEl.appendChild(createTaskCardElement(task, activeDate, true));
@@ -979,15 +1037,23 @@ function renderTasks() {
     if (window.lucide) lucide.createIcons();
 }
 
+// Dynamisches Tagesziel: richtet sich immer exakt nach den Aufgaben dieses Tages
 function updateDailyGoalProgress() {
     const dayTasks = tasks.filter(t => isTaskActiveOnDate(t, activeDate));
+    const totalCount = dayTasks.length;
     const doneCount = dayTasks.filter(t => isTaskDoneOnDate(t, activeDate)).length;
-    const goal = (currentUser && currentUser.dailyTarget) ? currentUser.dailyTarget : 3;
-    const percent = Math.min(100, Math.round((doneCount / goal) * 100));
+    const percent = totalCount === 0 ? 0 : Math.round((doneCount / totalCount) * 100);
 
     document.getElementById('progressFill').style.width = `${percent}%`;
-    document.getElementById('targetStatus').innerText = `${doneCount} / ${goal}`;
-    document.getElementById('targetSubText').innerText = `${goal} Aufgaben erledigen (${percent}%)`;
+    document.getElementById('targetStatus').innerText = `${doneCount} / ${totalCount}`;
+
+    if (totalCount === 0) {
+        document.getElementById('targetSubText').innerText = 'Noch keine Aufgaben für diesen Tag geplant';
+    } else if (doneCount === totalCount) {
+        document.getElementById('targetSubText').innerText = `Alle ${totalCount} Aufgaben erledigt! (100%)`;
+    } else {
+        document.getElementById('targetSubText').innerText = `${doneCount} von ${totalCount} Aufgaben erledigt (${percent}%)`;
+    }
 }
 
 function toggleTask(id, contextDate = activeDate) {
@@ -1018,7 +1084,7 @@ function setTaskFilter(filter, btnEl) {
 }
 
 function saveAndRenderAllTasks() {
-    localStorage.setItem('myday_tasks_v4', JSON.stringify(tasks));
+    localStorage.setItem(getStorageKey('myday_tasks'), JSON.stringify(tasks));
     renderTasks();
     renderDashboardTasks();
     renderFullCalendar();
