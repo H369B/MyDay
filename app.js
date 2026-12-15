@@ -10,9 +10,9 @@ if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || wi
 // ==================== OPTIONAL: EMAILJS KONFIGURATION ====================
 // Falls du echte E-Mails versenden willst, trage hier deine kostenlosen EmailJS-IDs ein:
 const EMAILJS_CONFIG = {
-    serviceId: '',   // z. B. 'service_xxxxxxx'
-    templateId: '',  // z. B. 'template_xxxxxxx'
-    publicKey: ''    // z. B. 'user_xxxxxxxxx'
+    serviceId: '',   // z. B. 'service_tumilns'
+    templateId: '',  // z. B. 'template_2ntcfcb'
+    publicKey: ''    // z. B. 'E2lW3UvGhPOMuCoe6'
 };
 
 // ==================== DATUMS-HILFSFUNKTIONEN ====================
